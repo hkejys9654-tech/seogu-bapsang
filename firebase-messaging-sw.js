@@ -2,8 +2,19 @@
  * - 앱이 백그라운드 탭에 있을 때 화면 알림을 표시합니다.
  * - Firebase Cloud Function이 배포되면 앱이 닫혀 있어도 FCM 알림을 받습니다.
  */
-self.addEventListener("install",()=>self.skipWaiting());
-self.addEventListener("activate",event=>event.waitUntil(self.clients.claim()));
+// 배포 표시: 이 값이 바뀌면 브라우저가 새 알림 도우미로 교체합니다.
+const SW_BUILD="2026-11-30.1";
+let replacedOldWorker=false;
+self.addEventListener("install",()=>{replacedOldWorker=!!(self.registration&&self.registration.active);self.skipWaiting();});
+// 예전 도우미를 교체했을 때만, 열려 있던 예전 버전 앱 화면을 한 번 새로 불러옵니다.
+self.addEventListener("activate",event=>event.waitUntil((async()=>{
+  await self.clients.claim();
+  if(!replacedOldWorker)return;
+  const list=await self.clients.matchAll({type:"window"});
+  for(const client of list){
+    try{if(client.url.startsWith(self.registration.scope)&&typeof client.navigate==="function")await client.navigate(client.url);}catch(e){}
+  }
+})()));
 
 // Register before Firebase so tapping a call always opens this app's ticket.
 self.addEventListener("notificationclick",event=>{

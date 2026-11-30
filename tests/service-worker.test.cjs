@@ -12,3 +12,11 @@ test('background payload displays the call with an existing icon',async()=>{cons
 test('notification opens the app ticket if no app window exists',async()=>{const h=worker();await h.click('./?open=my');assert.deepEqual(h.events,[['open','https://example.test/seogu-bapsang/?open=my']])});
 test('existing window navigates to ticket before being focused',async()=>{const h=worker();h.self.clients.matchAll=async()=>[{url:h.self.registration.scope,focus:async()=>h.events.push('focus'),navigate:async url=>{h.events.push(['navigate',url]);return null}}];await h.click('./?open=my');assert.deepEqual(h.events,[['navigate','https://example.test/seogu-bapsang/?open=my'],'focus'])});
 test('notification URLs cannot take the user outside the app',async()=>{for(const url of ['https://other.test/','https://example.test/elsewhere','javascript:alert(1)','http://[bad']){const h=worker();await h.click(url);assert.deepEqual(h.events,[['open','https://example.test/seogu-bapsang/?open=my']])}});
+test('replacing an old worker reloads open app windows once; first install does not',async()=>{
+  for(const [hadOld,expected] of [[true,1],[false,0]]){
+    const h=worker();const navs=[];h.self.registration.active=hadOld?{}:null;
+    h.self.clients.matchAll=async()=>[{url:h.self.registration.scope+'?open=my',navigate:async url=>navs.push(url)}];
+    h.handlers.install({});let p;h.handlers.activate({waitUntil(x){p=x}});await p;
+    assert.equal(navs.length,expected);
+  }
+});

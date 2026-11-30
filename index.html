@@ -734,7 +734,8 @@ async function init(){
   if(st.user)syncStaffProfile();
   render();updateLoginState();
   if(!ticketClockTimer)ticketClockTimer=setInterval(()=>{updateTicketClock();updateOperationClock();if(st.date!==todayDate()&&!isAdminData())refreshDataScope();},1000);
-  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){syncServerClock();refreshDataScope();refreshOverview();}});
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){syncServerClock();checkAppUpdate();refreshDataScope();refreshOverview();}});
+  if(typeof checkAppUpdate==="function"){setTimeout(checkAppUpdate,8000);setInterval(checkAppUpdate,10*60*1000);}
   window.addEventListener("offline",()=>{render()});
   window.addEventListener("online",()=>retryConnection());
   window.addEventListener("storage",syncAdminLogout);
@@ -1036,6 +1037,25 @@ function slotId(date,time){return date+"_"+time.replace(":","")}
 // 휴대폰 시계가 틀려도 10시 열림을 맞추도록, 서버 시각과의 차이를 재서 씁니다(예약 가능 여부는 서버 규칙이 한 번 더 확인).
 var clockOffsetMs=0;
 function serverNow(){return new Date(Date.now()+(typeof clockOffsetMs==="number"?clockOffsetMs:0))}
+// 새 버전이 올라가면 열려 있던 앱도 알아서 한 번 새로고침합니다. 배포할 때 APP_BUILD를 바꿉니다.
+const APP_BUILD="2026-11-30.1";
+let appReloadPending=false;
+function appUpdateBusy(){
+  if((typeof reserve!=="undefined"&&reserve.pending)||(typeof reserveFirebase!=="undefined"&&reserveFirebase.pending)||(typeof callNext!=="undefined"&&callNext.pending))return true;
+  const m=document.getElementById("modal");if(m&&m.classList.contains("show"))return true;
+  const el=document.activeElement;if(el&&/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))return true;
+  const k=koreaClock();return k.minutes>=9*60+58&&k.minutes<10*60+2; // 예약 시작 직전·직후에는 건드리지 않음
+}
+async function checkAppUpdate(){
+  try{
+    if(appReloadPending){if(!appUpdateBusy())location.reload();return;}
+    if(navigator.onLine===false)return;
+    const res=await fetch(location.pathname+"?build="+Date.now(),{cache:"no-store"});if(!res.ok)return;
+    const m=(await res.text()).match(/const APP_BUILD="([^"]+)"/);
+    if(!m||m[1]===APP_BUILD)return;
+    appReloadPending=true;if(!appUpdateBusy())location.reload();
+  }catch(e){}
+}
 async function syncServerClock(){
   try{const t0=Date.now(),res=await fetch(location.pathname+"?clock="+t0,{method:"HEAD",cache:"no-store"}),t1=Date.now(),h=res.headers.get("date");if(!h)return;const server=Date.parse(h)+500;if(!Number.isFinite(server))return;clockOffsetMs=server-(t0+t1)/2;}catch(e){}
 }
