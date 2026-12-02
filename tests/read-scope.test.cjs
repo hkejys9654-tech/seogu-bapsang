@@ -62,10 +62,13 @@ test('reservation opens only its own anonymous queue listener and checkin stops 
   h.emit(own,reservation({status:'checkedin',time:'11:55'}));assert.equal(h.listeners.some(l=>l.active&&l.name==='slotCounts'),false);
 });
 
-test('overview reads six slots once and has a 60 second refresh cooldown',async()=>{
+test('overview reads six slots once and waits its refresh interval (1 min busy hours, 5 min otherwise)',async()=>{
   const h=setup();await h.start();await h.run('refreshOverview()');await h.run('refreshOverview()');
   assert.equal(h.gets.filter(g=>g.name==='slotCounts').length,6);
-  h.run('overviewAt=Date.now()-61000');await h.run('refreshOverview()');assert.equal(h.gets.filter(g=>g.name==='slotCounts').length,12);
+  assert.ok([60000,300000].includes(h.run('overviewInterval()')));
+  h.run('overviewAt=Date.now()-overviewInterval()-1000');await h.run('refreshOverview()');assert.equal(h.gets.filter(g=>g.name==='slotCounts').length,12);
+  const qc=()=>h.gets.filter(g=>g.name==='queueControls').length,before=qc();
+  await h.run('refreshOverview(true,true)');assert.equal(h.gets.filter(g=>g.name==='slotCounts').length,18);assert.equal(qc(),before,'light refresh skips recently loaded queue controls');
   assert.equal(h.listeners.some(l=>l.name==='slotCounts'),false);
 });
 
