@@ -431,7 +431,7 @@ const OPEN_ALL_DAY_FOR_TEST=false;
 // 확인용 QR 기능. 화면을 단순하게 하려고 숨겨둠(false). 다시 쓰려면 true.
 const SHOW_QR=false;
 const SLOT_MINUTES=5;
-const LATE_ARRIVAL_NOTICE="예약시간이 지났습니다. 12:10 이후 안내자 확인을 받고 식사해주세요.";
+const LATE_ARRIVAL_NOTICE="예약시간이 지났습니다. 12:15 이후 안내자 확인을 받고 식사해주세요.";
 // 화면 잠금용 코드의 검증값입니다. 서버 권한 인증을 대신하지 않습니다.
 // 관리자 번호는 앱에 없고 서버(adminLogin)에만 있습니다. 서버가 확인한 뒤 12시간짜리 관리자 표시를 붙여줍니다.
 const ADMIN_LOGIN_ENDPOINT="https://asia-northeast3-seogu-bapsang.cloudfunctions.net/adminLogin";
@@ -532,7 +532,7 @@ const views={
       <div class="slot-list">${SLOTS.map(s=>slotRow(s,bookingDate,org,assigned,partySize,blocked)).join("")}</div>
       ${blocked?`<div class="noshow-warning">${blockMessage(st.user.emp,bookingDate)}</div>`:""}
       <div class="cta-sticky"><button class="btn primary full big" onclick="reserve()" ${canBook?"":"disabled"}>${reserve.pending||reserveFirebase.pending?"예약 저장 중…":!st.user?"직원 정보 등록 필요":blocked?"오늘은 예약할 수 없어요":!reservationWindowOpen()?(reservationWindowState()==="before"?"오전 10시 예약 시작":"오늘 예약 마감"):canBook?`${st.slot}~${slotEndTime(st.slot)} · ${partySize>1?partySize+"명 ":""}예약하기`:"시간을 골라주세요"}</button></div>
-      <div class="tiny" style="margin-top:10px;text-align:center;line-height:1.6">예약한 입장시간을 넘기면 <b>12시 10분 이후에 식사해 주세요.</b></div>
+      <div class="tiny" style="margin-top:10px;text-align:center;line-height:1.6">예약한 입장시간을 넘기면 <b>12시 15분 이후에 식사해 주세요.</b></div>
     </div>
     <button class="link-btn" onclick="rules()">이용 안내 보기</button>`;
   },
@@ -872,7 +872,7 @@ function callVisual(r,isToday=true){
   if(!isToday)return{message:"지난 예약입니다",status:"예약 내역",short:"지난 예약",pill:"reserve",token:"",theme:ticketTheme(r.time)};
   // 초록은 관리자가 부른 사람만(시간이 돼도 자동으로 켜지지 않음). 부른 사람은 예약시간이 지나도 초록 유지.
   if(r.callStatus==="called")return{message:"지금 입장하세요",status:"초록색 입장 허용",short:"입장 호출",pill:"checkin",token:r.callToken||"초록 · 확인",theme:{accent:"#16a34a",soft:"#dcfce7",ink:"#14532d"}};
-  if(reservationTimePassed(r))return{message:"12:10 이후 식사해주세요",status:"예약시간 지남 · 안내자 확인",short:"예약시간 지남",pill:"cancel",token:"",theme:{accent:"#dc2626",soft:"#fef2f2",ink:"#991b1b"}};
+  if(reservationTimePassed(r))return{message:"12:15 이후 식사해주세요",status:"예약시간 지남 · 안내자 확인",short:"예약시간 지남",pill:"cancel",token:"",theme:{accent:"#dc2626",soft:"#fef2f2",ink:"#991b1b"}};
   if(r.callStatus==="passed")return{message:"호출이 지났습니다",status:"안내자에게 문의",short:"호출 지남",pill:"cancel",token:"",theme:{accent:"#dc2626",soft:"#fef2f2",ink:"#991b1b"}};
   return{message:"아직 들어가지 마세요",status:"회색 · 호출 대기",short:"대기 중",pill:"reserve",token:"",theme:{accent:"#64748b",soft:"#f1f5f9",ink:"#334155"}};
 }
@@ -1041,7 +1041,7 @@ function slotId(date,time){return date+"_"+time.replace(":","")}
 var clockOffsetMs=0;
 function serverNow(){return new Date(Date.now()+(typeof clockOffsetMs==="number"?clockOffsetMs:0))}
 // 새 버전이 올라가면 열려 있던 앱도 알아서 한 번 새로고침합니다. 배포할 때 APP_BUILD를 바꿉니다.
-const APP_BUILD="2026-12-02.1";
+const APP_BUILD="2026-12-02.2";
 let appReloadPending=false;
 function appUpdateBusy(){
   if((typeof reserve!=="undefined"&&reserve.pending)||(typeof reserveFirebase!=="undefined"&&reserveFirebase.pending)||(typeof callNext!=="undefined"&&callNext.pending))return true;
@@ -1524,7 +1524,7 @@ async function requestRequeue(idv){
   if(current.callStatus!=="passed")return toast("호출이 지난 예약만 다시 대기할 수 있습니다.");
   if(Number(current.requeueCount||0)>=1)return toast("재대기 기회를 이미 사용했습니다.");
   const target=requeueTarget(current);
-  if(!target)return toast("예약 회차의 대기가 끝났습니다. 12:10 이후 안내자 확인을 받고 식사해주세요.");
+  if(!target)return toast("예약 회차의 대기가 끝났습니다. 12:15 이후 안내자 확인을 받고 식사해주세요.");
   if(firebaseOn)return requestRequeueFirebase(idv,target);
   const number=Math.max(0,...st.reservations.filter(r=>r.date===current.date&&r.time===target).map(r=>Number(r.queueNumber)||0))+1;
   const oldTime=current.time;
@@ -1693,7 +1693,7 @@ function noticePanel(){const list=[...st.notices].sort((a,b)=>(b.createdAtMs||0)
 
 function openModal(title,html){document.getElementById("modalTitle").textContent=title;document.getElementById("modalBody").innerHTML=html;document.getElementById("modal").classList.add("show")}
 function closeModal(){document.getElementById("modal").classList.remove("show")}
-function rules(){const caps=new Set(SLOTS.map(v=>v[1])),total=SLOTS.reduce((n,v)=>n+v[1],0),gaps=new Set(SLOTS.slice(1).map((v,i)=>{const t=x=>{const [h,m]=x.split(":").map(Number);return h*60+m};return t(v[0])-t(SLOTS[i][0])}));const sub=[gaps.size===1?`타임당 ${[...gaps][0]}분`:"",caps.size===1?`${SLOTS[0][1]}명씩`:"",`총 ${total}명`].filter(Boolean).join(" · ");openModal("이용 안내",`<div class="guide">${haeon("wave","hx-guide",true)}<div class="g-card g-orange"><span class="g-label">예약</span><b class="g-big">10:00~11:00</b><span class="g-tag">선착순</span></div><div class="g-card"><span class="g-label">입장 시간</span><div class="g-chips">${SLOTS.map(v=>`<span>${v[0]}</span>`).join("")}</div><div class="g-sub">${sub}</div></div><div class="g-title">이용 순서</div><ol class="g-steps"><li><i>1</i><span>시간을 골라 예약해요<small>혼자 또는 최대 10명</small></span></li><li><i>2</i><span>내 시간에 식당 앞에서 기다려요</span></li><li><i class="g-go">3</i><span>입장표가 <b class="g-green">초록색</b>이 되면 들어가요</span></li></ol><div class="g-title">이럴 땐</div><div class="g-faq"><div><b>호출을 놓쳤어요</b><span>같은 시간 안에 한 번 다시 대기할 수 있어요</span></div><div><b>예약 시간이 지났어요</b><span>12:10 이후에 식사해요</span></div><div><b>기다리는 중이에요</b><span>화면을 켜두세요. 꺼지면 알림이 안 와요</span></div></div><div class="g-worker"><b>현업근로자</b><span>11:30~11:40</span></div></div>`)}
+function rules(){const caps=new Set(SLOTS.map(v=>v[1])),total=SLOTS.reduce((n,v)=>n+v[1],0),gaps=new Set(SLOTS.slice(1).map((v,i)=>{const t=x=>{const [h,m]=x.split(":").map(Number);return h*60+m};return t(v[0])-t(SLOTS[i][0])}));const sub=[gaps.size===1?`타임당 ${[...gaps][0]}분`:"",caps.size===1?`${SLOTS[0][1]}명씩`:"",`총 ${total}명`].filter(Boolean).join(" · ");openModal("이용 안내",`<div class="guide">${haeon("wave","hx-guide",true)}<div class="g-card g-orange"><span class="g-label">예약</span><b class="g-big">10:00~11:00</b><span class="g-tag">선착순</span></div><div class="g-card"><span class="g-label">입장 시간</span><div class="g-chips">${SLOTS.map(v=>`<span>${v[0]}</span>`).join("")}</div><div class="g-sub">${sub}</div></div><div class="g-title">이용 순서</div><ol class="g-steps"><li><i>1</i><span>시간을 골라 예약해요<small>혼자 또는 최대 10명</small></span></li><li><i>2</i><span>내 시간에 식당 앞에서 기다려요</span></li><li><i class="g-go">3</i><span>입장표가 <b class="g-green">초록색</b>이 되면 들어가요</span></li></ol><div class="g-title">이럴 땐</div><div class="g-faq"><div><b>호출을 놓쳤어요</b><span>같은 시간 안에 한 번 다시 대기할 수 있어요</span></div><div><b>예약 시간이 지났어요</b><span>12:15 이후에 식사해요</span></div><div><b>기다리는 중이에요</b><span>화면을 켜두세요. 꺼지면 알림이 안 와요</span></div></div><div class="g-worker"><b>현업근로자</b><span>11:30~11:40</span></div></div>`)}
 
 function editUser(){if(!st.user)return updateLoginState();const org=userOrganization();openModal("정보수정",`<div class="form"><input id="editName" class="input" value="${esc(st.user.name)}"><select id="editOrg" class="select" onchange="populateDeptSelect('editOrg','editDept')">${organizationOptions(org?org.key:"")}</select><select id="editDept" class="select">${departmentOptions(org?org.key:"",st.user.dept)}</select><input id="editEmp" class="input" value="${esc(st.user.emp)}" placeholder="${empHint(org?org.key:"")}" maxlength="4" inputmode="numeric"><button class="btn primary full" onclick="applyEditUser()">저장</button></div>`)}
 function applyEditUser(){if(reserve.pending||reserveFirebase.pending)return;const name=document.getElementById("editName").value.trim(),orgKey=document.getElementById("editOrg").value,dept=document.getElementById("editDept").value,emp=document.getElementById("editEmp").value.trim(),org=organizationByKey(orgKey);if(!name||!org||!org.departments.includes(dept)||!/^[0-9]{4}$/.test(emp))return toast("입력값을 다시 확인해주세요.");st.user={name,orgKey,dept,emp};st.slot=assignedSlot(orgKey,todayDate());saveLocal();refreshDataScope();closeModal();render();toast("소속 정보가 수정되었습니다.");syncStaffProfile();if(notificationPermission()==="granted")setupPushMessaging(false)}

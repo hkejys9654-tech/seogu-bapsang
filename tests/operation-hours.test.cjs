@@ -56,7 +56,7 @@ test('clock refreshes the open screen only on minute changes and does not disrup
 test('home keeps booking hours brief while the guide retains operational details',()=>{
  const {c,run}=app();let guide='';c.openModal=(title,body)=>guide=body;c.rules();
  assert.ok(c.operationNotice().includes('예약 가능시간'));assert.ok(c.operationNotice().includes('10:00~11:00'));
- assert.ok(guide.includes('12:10 이후'));
+ assert.ok(guide.includes('12:15 이후'));
  assert.ok(guide.includes('현업근로자'));assert.ok(!guide.includes('공무직'));
  assert.ok(guide.includes('11:30~11:40'));
  assert.equal(guide.includes('150명'),false);
@@ -71,7 +71,7 @@ test('the app carries no admin code or hash; verification needs the server',asyn
 test('an expired QR cannot bypass the late-arrival notice; manual attendance remains available',()=>{
  const {c,run}=app();run('todayDate=()=>"2026-10-19";reservationTimePassed=()=>true');
  const r={date:'2026-10-19',status:'reserved',qrEligible:true,code:'test-qr',callStatus:'called'};
- assert.ok(c.checkinValidationMessage(r,'test-qr').includes('12:10'));
+ assert.ok(c.checkinValidationMessage(r,'test-qr').includes('12:15'));
  assert.equal(c.checkinValidationMessage(r), '');
 });
 
