@@ -78,5 +78,7 @@ service cloud.firestore {
     // 서버만 쓰는 것
     match /pushTokens/{id}    { allow read, write: if false; }
     match /adminAttempts/{id} { allow read, write: if false; }
+    // 매일 순위 보고서: 긴 열쇠가 붙은 문서 주소를 아는 경우에만 열람, 목록·쓰기 불가(서버만 씀)
+    match /dailyReports/{id}  { allow get: if true; allow list, write: if false; }
   }
 }
