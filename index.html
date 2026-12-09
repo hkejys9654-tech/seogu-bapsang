@@ -391,7 +391,7 @@ button.set-row{cursor:pointer}button.set-row:disabled{opacity:.55;cursor:default
 
 <div id="toast" class="toast"></div>
 
-<div id="modal" class="overlay" onclick="if(event.target.id==='modal')closeModal()">
+<div id="modal" class="overlay"><!-- 바깥을 눌러도 닫히지 않음: 닫기·저장 버튼으로만 닫힘 -->
   <div class="sheet" onclick="event.stopPropagation()">
     <div class="sheethead row"><strong id="modalTitle">안내</strong><button class="btn light small" onclick="closeModal()">닫기</button></div>
     <div id="modalBody" class="sheetbody"></div>
@@ -1041,7 +1041,7 @@ function slotId(date,time){return date+"_"+time.replace(":","")}
 var clockOffsetMs=0;
 function serverNow(){return new Date(Date.now()+(typeof clockOffsetMs==="number"?clockOffsetMs:0))}
 // 새 버전이 올라가면 열려 있던 앱도 알아서 한 번 새로고침합니다. 배포할 때 APP_BUILD를 바꿉니다.
-const APP_BUILD="2026-12-02.2";
+const APP_BUILD="2026-12-09.1";
 let appReloadPending=false;
 function appUpdateBusy(){
   if((typeof reserve!=="undefined"&&reserve.pending)||(typeof reserveFirebase!=="undefined"&&reserveFirebase.pending)||(typeof callNext!=="undefined"&&callNext.pending))return true;
