@@ -2,6 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
+const ID_STUBS='var personId=function(p){return p&&(p.pid||p.emp)||""};var memberKey=function(m){return m&&(m.pid||m.emp)||""};var myPid=function(){return typeof st!=="undefined"&&st&&st.user?personId(st.user):""};';
 const vm=require('node:vm');
 const html=fs.readFileSync(process.env.BAPSANG_HTML||path.join(__dirname,'../index.html'),'utf8');
 function functionSource(name){const re=/^(?:async )?function [A-Za-z_$][\w$]*\(/gm;const starts=[...html.matchAll(re)];const i=starts.findIndex(m=>m[0].includes(`function ${name}(`));assert.ok(i>=0,`${name} exists`);return html.slice(starts[i].index,starts[i+1]?.index||html.length);}
@@ -28,7 +29,7 @@ function setup(options={}){
    const value=await callback({get:async ref=>{assert.equal(pending.length,0,'transaction reads precede every write');stats.reads.push(ref);if(options.onGet)await options.onGet(ref,c,docs);return {exists:docs.has(ref),data:()=>clone(docs.get(ref))};},
     delete:ref=>pending.push({ref,del:true}),update:(ref,data)=>pending.push({ref,data:clone(data),merge:true}),set:(ref,data,opts)=>pending.push({ref,data:clone(data),merge:!!opts?.merge})});
    for(const w of pending){if(w.del)docs.delete(w.ref);else docs.set(w.ref,w.merge?merge(docs.get(w.ref)||{},w.data):w.data);stats.writes.push(w);}return value;});chain=result.catch(()=>{});return result;}}
- };vm.createContext(c);vm.runInContext(source,c);return {c,docs,stats};
+ };vm.createContext(c);vm.runInContext(ID_STUBS,c);vm.runInContext(source,c);return {c,docs,stats};
 }
 function seeded(extra={},slotExtra={}){return {[`reservations/${rid}`]:row(extra),[slot()]:summary(slotExtra)};}
 

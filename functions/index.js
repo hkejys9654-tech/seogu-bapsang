@@ -13,6 +13,9 @@ const crypto=require("crypto");
 initializeApp();
 setGlobalOptions({region:"asia-northeast3",maxInstances:2,memory:"256MiB",timeoutSeconds:30});
 
+// 한 사람 = 국·부서·이름·번호 네 가지가 모두 같은 사람 (앱의 personId와 같은 계산)
+const personId=p=>{if(!p)return"";if(typeof p.pid==="string"&&/^[0-9]{4}-[0-9a-f]{8}$/.test(p.pid))return p.pid;const emp=String(p.emp||"");if(!/^[0-9]{4}$/.test(emp))return"";const s=[p.orgKey,p.dept,p.name].map(v=>String(v||"").normalize("NFC").replace(/\s+/g,"")).join("|");let h=0x811c9dc5;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0}return emp+"-"+h.toString(16).padStart(8,"0")};
+const sameName=(a,b)=>String(a||"").replace(/\s+/g,"")===String(b||"").replace(/\s+/g,"");
 const APP_URL="https://hkejys9654-tech.github.io/seogu-bapsang/?open=my";
 
 exports.registerPushToken=onRequest({cors:["https://hkejys9654-tech.github.io"]},async (request,response)=>{
@@ -20,7 +23,8 @@ exports.registerPushToken=onRequest({cors:["https://hkejys9654-tech.github.io"]}
   const {token,emp,name,orgKey,dept}=request.body||{};
   if(typeof token!=="string"||token.length<20||token.length>4096||!/^[0-9]{4}$/.test(String(emp||"")))return response.status(400).json({error:"invalid_request"});
   const clip=v=>String(v||"").slice(0,40);
-  await getFirestore().collection("pushTokens").doc(String(emp)).set({token,emp:String(emp),name:clip(name),orgKey:clip(orgKey),dept:clip(dept),enabled:true,updatedAt:new Date()},{merge:true});
+  const pid=personId({emp:String(emp),orgKey:clip(orgKey),dept:clip(dept),name:clip(name)});
+  await getFirestore().collection("pushTokens").doc(pid).set({token,pid,emp:String(emp),name:clip(name),orgKey:clip(orgKey),dept:clip(dept),enabled:true,updatedAt:new Date()},{merge:true});
   return response.json({ok:true});
 });
 
@@ -31,9 +35,16 @@ exports.notifyEntryCall=onDocumentUpdated("reservations/{reservationId}",async e
   if(!after||after.callStatus!=="called"||!after.emp)return;
   if(before&&before.callStatus==="called"&&before.callBatchId===after.callBatchId)return;
 
-  const emps=[...new Set([after.emp,...(Array.isArray(after.members)?after.members.map(m=>m&&m.emp):[])].filter(e=>/^[0-9]{4}$/.test(String(e||""))).map(String))].slice(0,10);
+  // 받는 사람: 대표자 + 동행. 네 가지 정보로 만든 열쇠로 찾고, 예전(번호만) 등록은 이름·부서가 같을 때만 씀
+  const people=[after,...(Array.isArray(after.members)?after.members:[])].filter(m=>m&&/^[0-9]{4}$/.test(String(m.emp||""))).slice(0,10);
   const db=getFirestore(),queue=String(after.queueNumber||"").padStart(3,"0");
-  const docs=await Promise.all(emps.map(e=>db.collection("pushTokens").doc(e).get()));
+  const found=await Promise.all(people.map(async m=>{
+    const pid=m===after||m.orgKey?personId(m):(typeof m.pid==="string"?m.pid:"");
+    if(pid){const d=await db.collection("pushTokens").doc(pid).get();if(d.exists)return d;}
+    const old=await db.collection("pushTokens").doc(String(m.emp)).get();
+    return old.exists&&sameName(old.data().name,m.name)&&sameName(old.data().dept,m.dept)?old:null;
+  }));
+  const docs=[...new Map(found.filter(Boolean).map(d=>[d.ref.path,d])).values()];
   await Promise.all(docs.filter(d=>d.exists&&d.data().enabled!==false&&d.data().token).map(async d=>{
     try{
       await getMessaging().send({

@@ -1,6 +1,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
+const ID_STUBS='var personId=function(p){return p&&(p.pid||p.emp)||""};var memberKey=function(m){return m&&(m.pid||m.emp)||""};var myPid=function(){return typeof st!=="undefined"&&st&&st.user?personId(st.user):""};';
 const vm=require('node:vm');
 const path=require('node:path');
 const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
@@ -35,7 +36,7 @@ function setup({storage=new Map(),failStorageWrites=false,failStorageRemoval=fal
     setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){},navigator:{onLine:true},location:{search:'',reload(){}},
     document:{addEventListener:(name,fn)=>{events[name]=fn;},getElementById:()=>null,querySelectorAll:()=>[],visibilityState:'visible'},window:{addEventListener:(name,fn)=>{events[name]=fn;}},
     localStorage:{getItem:key=>storage.get(key)??null,setItem(key,value){if(failStorageWrites)throw Error('Storage unavailable');storage.set(key,value)},removeItem(key){if(failStorageRemoval)throw Error('Storage unavailable');storage.delete(key)}},firebase:{initializeApp(){},firestore},prompt:()=> 'test-admin-code',confirm:()=>true};
-  vm.createContext(context);vm.runInContext(source,context);
+  vm.createContext(context);vm.runInContext(ID_STUBS,context);vm.runInContext(source,context);
   vm.runInContext(`verifyAdminCode=async value=>value==="test-admin-code";render=()=>{};toast=message=>__toasts.push(message);stopScanner=()=>{};populateOrganizationSelect=()=>{};populateDeptSelect=()=>{};updateLoginState=()=>{};migrateUserOrganization=()=>{};notifyCall=r=>__notices.push(r);todayDate=()=> '${DAY}';st.date='${DAY}';st.user={emp:'1234',name:'Test',orgKey:'planning',dept:'기획실'};`,context);
   const run=code=>vm.runInContext(code,context);
   return{gets,listeners,notices,toasts,records,events,storage,run,flush:()=>new Promise(resolve=>setImmediate(resolve)),
@@ -44,18 +45,19 @@ function setup({storage=new Map(),failStorageWrites=false,failStorageRemoval=fal
     emit(listener,data,cache=false){if(listener.id!==null)listener.callback(snap(listener.id,data,cache));else{const docs=data.map((item,i)=>snap(item.id||String(i),item,cache));listener.callback({docs,metadata:{fromCache:cache},forEach:fn=>docs.forEach(fn)});}}
   };
 }
-const reservation=(changes={})=>({emp:'1234',date:DAY,time:'11:40',status:'reserved',qrEligible:true,queueNumber:5,partySize:1,callStatus:'waiting',...changes});
+const PID=new Function(html.match(/function personId\(p\)\{.*\}/)[0]+';return personId')()({emp:'1234',name:'Test',orgKey:'planning',dept:'기획실'});
+const reservation=(changes={})=>({emp:'1234',pid:PID,date:DAY,time:'11:40',status:'reserved',qrEligible:true,queueNumber:5,partySize:1,callStatus:'waiting',...changes});
 
 test('ordinary employee listens to only own reservation and own penalty, never full collections',async()=>{
   const h=setup();await h.start();
-  assert.deepEqual(h.listeners.filter(l=>l.active).map(l=>l.path).sort(),[`companions/${DAY}_1234`,`penalties/1234`,`reservations/${DAY}_1234`]);
+  assert.deepEqual(h.listeners.filter(l=>l.active).map(l=>l.path).sort(),[`companions/${DAY}_${PID}`,`penalties/${PID}`,`reservations/${DAY}_${PID}`]);
   assert.equal(h.gets.filter(g=>g.name==='slotCounts').length,6);
   assert.equal(h.gets.filter(g=>g.name==='queueControls').length,6);
   assert.equal(h.gets.some(g=>['reservations','penalties'].includes(g.name)&&g.id===null),false);
 });
 
 test('reservation opens only its own anonymous queue listener and checkin stops it',async()=>{
-  const h=setup();await h.start();const own=h.active(`reservations/${DAY}_1234`)[0];
+  const h=setup();await h.start();const own=h.active(`reservations/${DAY}_${PID}`)[0];
   h.emit(own,reservation());assert.equal(h.active(`slotCounts/${DAY}_1140`).length,1);
   h.emit(own,reservation());assert.equal(h.active(`slotCounts/${DAY}_1140`).length,1);
   h.emit(own,reservation({time:'11:55'}));assert.equal(h.active(`slotCounts/${DAY}_1140`).length,0);assert.equal(h.active(`slotCounts/${DAY}_1155`).length,1);
@@ -79,11 +81,11 @@ test('admin full-list listeners exist only in unlocked admin view and close on r
   assert.equal(h.listeners.some(l=>l.active&&l.name==='penalties'&&l.id===null),false);
   h.run('closeAdmin()');await h.flush();
   assert.equal(h.listeners.some(l=>l.active&&l.id===null),false);
-  assert.equal(h.active(`reservations/${DAY}_1234`).length,1);
+  assert.equal(h.active(`reservations/${DAY}_${PID}`).length,1);
 });
 
 test('logout ends personal listeners and stale callbacks cannot restore someone else data',async()=>{
-  const h=setup();await h.start();const own=h.active(`reservations/${DAY}_1234`)[0];h.emit(own,reservation());
+  const h=setup();await h.start();const own=h.active(`reservations/${DAY}_${PID}`)[0];h.emit(own,reservation());
   const queue=h.active(`slotCounts/${DAY}_1140`)[0];h.run('logout()');await h.flush();
   assert.equal(h.listeners.some(l=>l.active),false);
   h.emit(own,reservation({callStatus:'called',callBatchId:'old'}));h.emit(queue,{queueLedgerVersion:1,queueEntries:{1:{size:99,waiting:true}}});
@@ -91,14 +93,14 @@ test('logout ends personal listeners and stale callbacks cannot restore someone 
 });
 
 test('midnight changes scope and ignores yesterday listener results',async()=>{
-  const h=setup();await h.start();const previous=h.active(`reservations/${DAY}_1234`)[0];h.emit(previous,reservation());
+  const h=setup();await h.start();const previous=h.active(`reservations/${DAY}_${PID}`)[0];h.emit(previous,reservation());
   h.run('todayDate=()=>"2026-10-18";refreshDataScope()');await h.flush();
-  assert.equal(previous.active,false);assert.equal(h.active('reservations/2026-10-18_1234').length,1);assert.equal(h.listeners.some(l=>l.active&&l.name==='slotCounts'),false);
+  assert.equal(previous.active,false);assert.equal(h.active(`reservations/2026-10-18_${PID}`).length,1);assert.equal(h.listeners.some(l=>l.active&&l.name==='slotCounts'),false);
   h.emit(previous,reservation({callStatus:'called'}));assert.equal(h.run('st.reservations.length'),0);
 });
 
 test('anonymous queue counts waiting group sizes and excludes called, zero-size, own and later entries',async()=>{
-  const h=setup();await h.start();h.emit(h.active(`reservations/${DAY}_1234`)[0],reservation());
+  const h=setup();await h.start();h.emit(h.active(`reservations/${DAY}_${PID}`)[0],reservation());
   h.emit(h.active(`slotCounts/${DAY}_1140`)[0],{queueLedgerVersion:1,queueEntries:{1:{size:3,waiting:true},2:{size:4,waiting:false},3:{size:0,waiting:true},4:{size:2,waiting:true},5:{size:1,waiting:true},6:{size:10,waiting:true}}});
   assert.equal(h.run('queueAhead(st.reservations[0])'),5);
   h.emit(h.active(`slotCounts/${DAY}_1140`)[0],{queueLedgerVersion:1,queueEntries:{}},true);assert.equal(h.run('queueAhead(st.reservations[0])'),null);
@@ -106,24 +108,24 @@ test('anonymous queue counts waiting group sizes and excludes called, zero-size,
 });
 
 test('cache call followed by confirmed server call notifies once after reconnect',async()=>{
-  const h=setup();await h.start();const own=h.active(`reservations/${DAY}_1234`)[0];h.emit(own,reservation());
+  const h=setup();await h.start();const own=h.active(`reservations/${DAY}_${PID}`)[0];h.emit(own,reservation());
   const called=reservation({callStatus:'called',callBatchId:'batch-1'});h.emit(own,called,true);assert.equal(h.notices.length,0);
   h.emit(own,called);h.emit(own,called);assert.equal(h.notices.length,1);
 });
 
 test('initial confirmed called reservation notifies once even when cache already showed called',async()=>{
-  const h=setup();await h.start();const own=h.active(`reservations/${DAY}_1234`)[0];const called=reservation({callStatus:'called',callBatchId:'batch-1'});
+  const h=setup();await h.start();const own=h.active(`reservations/${DAY}_${PID}`)[0];const called=reservation({callStatus:'called',callBatchId:'batch-1'});
   h.emit(own,called,true);h.emit(own,called);h.emit(own,called);assert.equal(h.notices.length,1);
 });
 
 test('new call batch can notify when status remained called',async()=>{
-  const h=setup();await h.start();const own=h.active(`reservations/${DAY}_1234`)[0];h.emit(own,reservation());
+  const h=setup();await h.start();const own=h.active(`reservations/${DAY}_${PID}`)[0];h.emit(own,reservation());
   h.emit(own,reservation({callStatus:'called',callBatchId:'batch-1'}));h.emit(own,reservation({callStatus:'called',callBatchId:'batch-2'}));assert.equal(h.notices.length,2);
 });
 
 test('connection retry replaces failed listeners instead of accumulating subscriptions',async()=>{
-  const h=setup();await h.start();const own=h.active(`reservations/${DAY}_1234`)[0];own.error(Error('offline'));assert.equal(h.run('dataState.reservation'),'error');
-  h.run('retryConnection()');await h.flush();assert.equal(own.active,false);assert.equal(h.active(`reservations/${DAY}_1234`).length,1);
+  const h=setup();await h.start();const own=h.active(`reservations/${DAY}_${PID}`)[0];own.error(Error('offline'));assert.equal(h.run('dataState.reservation'),'error');
+  h.run('retryConnection()');await h.flush();assert.equal(own.active,false);assert.equal(h.active(`reservations/${DAY}_${PID}`).length,1);
   assert.equal(h.listeners.filter(l=>l.active).length,3);assert.equal(h.gets.filter(g=>g.name==='notices').at(-1).limit,10);
 });
 

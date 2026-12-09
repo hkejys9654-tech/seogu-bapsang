@@ -511,7 +511,7 @@ let st={
 const views={
   home(){
     const bookingDate=todayDate(),org=userOrganization(),assigned=org?assignedSlot(org.key,bookingDate):"",partySize=selectedPartySize();
-    const blocked=st.user&&isBlocked(st.user.emp,bookingDate),mine=myOnDate(bookingDate);
+    const blocked=st.user&&isBlocked(myPid(),bookingDate),mine=myOnDate(bookingDate);
     if(assigned&&!isEligibleTime(st.slot,bookingDate,org))st.slot=assigned;
     const head=`<div class="hello">${haeon("wave","hx-hello",true)}<div><div class="hello-name">${st.user?esc(st.user.name)+"님, ":""}오늘 점심</div><div class="sub">${pretty(bookingDate)}${org?` · ${esc(org.name)}`:""}</div></div></div>${noticeStrip()}${operationNotice()}`;
     if(mine){
@@ -530,7 +530,7 @@ const views={
       ${st.bookingType==="group"?`<div class="party-inline"><span>대표자 포함 인원</span><div class="party-stepper"><button onclick="changePartySize(-1)" aria-label="인원 줄이기">−</button><div class="party-count">${partySize}명</div><button onclick="changePartySize(1)" aria-label="인원 늘리기">＋</button></div></div>${memberPicker(partySize)}`:""}
       <div class="row" style="margin-bottom:10px"><div class="step" style="margin:0"><span class="step-no">2</span>언제 들어갈까요?</div><button class="link-btn" style="margin:0;font-size:12px" onclick="refreshOverview()" aria-label="잔여석 새로고침">새로고침</button></div>
       <div class="slot-list">${SLOTS.map(s=>slotRow(s,bookingDate,org,assigned,partySize,blocked)).join("")}</div>
-      ${blocked?`<div class="noshow-warning">${blockMessage(st.user.emp,bookingDate)}</div>`:""}
+      ${blocked?`<div class="noshow-warning">${blockMessage(myPid(),bookingDate)}</div>`:""}
       <div class="cta-sticky"><button class="btn primary full big" onclick="reserve()" ${canBook?"":"disabled"}>${reserve.pending||reserveFirebase.pending?"예약 저장 중…":!st.user?"직원 정보 등록 필요":blocked?"오늘은 예약할 수 없어요":!reservationWindowOpen()?(reservationWindowState()==="before"?"오전 10시 예약 시작":"오늘 예약 마감"):canBook?`${st.slot}~${slotEndTime(st.slot)} · ${partySize>1?partySize+"명 ":""}예약하기`:"시간을 골라주세요"}</button></div>
       <div class="tiny" style="margin-top:10px;text-align:center;line-height:1.6">예약한 입장시간을 넘기면 <b>12시 15분 이후에 식사해 주세요.</b></div>
     </div>
@@ -592,9 +592,9 @@ function staffKey(name){return String(name||"").replace(/\s+/g,"")}
 function newShareKey(){const a=new Uint8Array(9);if(globalThis.crypto&&crypto.getRandomValues)crypto.getRandomValues(a);else for(let i=0;i<a.length;i++)a[i]=Math.floor(Math.random()*256);return Array.from(a,b=>(b%36).toString(36)).join("")+Date.now().toString(36).slice(-3)}
 async function syncStaffProfile(){
   if(!firebaseOn||!db||!st.user)return;
-  const u=st.user,org=organizationByKey(u.orgKey)||{},sig=[u.emp,u.name,u.dept,u.orgKey].join("|");
+  const u=st.user,org=organizationByKey(u.orgKey)||{},sig=["v2",u.emp,u.name,u.dept,u.orgKey].join("|"),pid=personId(u);
   try{if(localStorage.getItem("sg_staff_synced")===sig)return}catch(e){}
-  try{await db.collection("staff").doc(u.emp).set({emp:u.emp,name:u.name,nameKey:staffKey(u.name),orgKey:u.orgKey||"",orgName:org.name||"",dept:u.dept,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});try{localStorage.setItem("sg_staff_synced",sig)}catch(e){}}catch(e){console.error(e)}
+  try{await db.collection("staff").doc(pid).set({pid,emp:u.emp,name:u.name,nameKey:staffKey(u.name),orgKey:u.orgKey||"",orgName:org.name||"",dept:u.dept,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});try{localStorage.setItem("sg_staff_synced",sig)}catch(e){}}catch(e){console.error(e)}
 }
 async function searchMembers(){
   const input=document.getElementById("memberQuery"),raw=input?input.value:st.memberQuery,q=staffKey(raw);st.memberQuery=raw;
@@ -602,22 +602,23 @@ async function searchMembers(){
   st.memberSearching=true;render();
   try{
     let rows=[];
-    if(firebaseOn&&db){const snap=await db.collection("staff").where("nameKey",">=",q).where("nameKey","<=",q+"").limit(8).get();rows=snap.docs.map(d=>({...d.data(),emp:d.id}));}
+    if(firebaseOn&&db){const snap=await db.collection("staff").where("nameKey",">=",q).where("nameKey","<=",q+"").limit(8).get();rows=snap.docs.map(d=>{const v=d.data();return {...v,emp:v.emp||d.id.slice(0,4)}});}
     else rows=DEMO_STAFF.filter(s=>staffKey(s.name).startsWith(q));
-    st.memberResults=rows.filter(s=>(!st.user||s.emp!==st.user.emp)&&!st.members.some(m=>m.emp===s.emp));
+    const seen=new Set();rows=rows.map(s=>({...s,pid:personId(s)})).filter(s=>s.pid&&!seen.has(s.pid)&&seen.add(s.pid));
+    st.memberResults=rows.filter(s=>(!st.user||s.pid!==myPid())&&!st.members.some(m=>m.pid===s.pid));
     if(!st.memberResults.length)toast("등록한 직원 중에 찾지 못했어요. 예약 후 링크로 보내주세요.");
   }catch(e){console.error(e);toast("직원 검색 중 오류가 발생했어요.");}
   finally{st.memberSearching=false;render();}
 }
-function addMember(emp){
+function addMember(pid){
   if(reserve.pending||reserveFirebase.pending)return;
-  const s=st.memberResults.find(v=>v.emp===emp);if(!s||st.members.some(m=>m.emp===emp))return;
+  const s=st.memberResults.find(v=>v.pid===pid);if(!s||st.members.some(m=>m.pid===pid))return;
   if(st.members.length>=9)return toast("동행은 9명까지 고를 수 있어요.");
-  st.members.push({emp:s.emp,name:s.name,dept:s.dept||""});
+  st.members.push({emp:s.emp,pid:s.pid,name:s.name,orgKey:s.orgKey||"",dept:s.dept||""});
   st.partySize=Math.min(10,Math.max(Number(st.partySize)||2,st.members.length+1));
   st.memberResults=[];st.memberQuery="";render();
 }
-function removeMember(emp){if(reserve.pending||reserveFirebase.pending)return;st.members=st.members.filter(m=>m.emp!==emp);render();}
+function removeMember(pid){if(reserve.pending||reserveFirebase.pending)return;st.members=st.members.filter(m=>m.pid!==pid);render();}
 function setMemberMode(mode){if(reserve.pending||reserveFirebase.pending)return;st.memberMode=mode==="search"?"search":"link";st.memberResults=[];render();if(st.memberMode==="search")setTimeout(()=>{const el=document.getElementById("memberQuery");if(el)el.focus()},0);}
 function memberPicker(partySize){
   const search=st.memberMode==="search";
@@ -627,9 +628,9 @@ function memberPicker(partySize){
       <button class="${search?"":"active"}" onclick="setMemberMode('link')" aria-pressed="${!search}">카톡 링크로 보내기</button>
       <button class="${search?"active":""}" onclick="setMemberMode('search')" aria-pressed="${search}">이름 검색해서 넣기</button>
     </div>
-    ${st.members.length?`<div class="member-chips">${st.members.map(m=>`<span class="member-chip">${esc(m.name)}<small>${esc(m.dept)}</small><button onclick="removeMember('${esc(m.emp)}')" aria-label="${esc(m.name)} 빼기">×</button></span>`).join("")}</div>`:""}
+    ${st.members.length?`<div class="member-chips">${st.members.map(m=>`<span class="member-chip">${esc(m.name)}<small>${esc(m.dept)}</small><button onclick="removeMember('${esc(m.pid)}')" aria-label="${esc(m.name)} 빼기">×</button></span>`).join("")}</div>`:""}
     ${search?`<div class="member-search"><input id="memberQuery" class="input" placeholder="이름으로 찾기" value="${esc(st.memberQuery)}" onkeydown="if(event.key==='Enter')searchMembers()" autocomplete="off"><button class="btn light small" onclick="searchMembers()" ${st.memberSearching?"disabled":""}>${st.memberSearching?"찾는 중":"찾기"}</button></div>
-    ${st.memberResults.length?`<div class="member-results">${st.memberResults.map(s=>`<button onclick="addMember('${esc(s.emp)}')"><span><b>${esc(s.name)}</b> · ${esc(s.dept||"")}</span><span class="member-add">추가</span></button>`).join("")}</div>`:""}`:""}
+    ${st.memberResults.length?`<div class="member-results">${st.memberResults.map(s=>`<button onclick="addMember('${esc(s.pid)}')"><span><b>${esc(s.name)}</b> · ${esc(s.dept||"")}</span><span class="member-add">추가</span></button>`).join("")}</div>`:""}`:""}
     <div class="tiny member-rest">${search?(partySize-1-st.members.length>0?"고른 직원은 자기 앱에서 같은 입장표를 봐요. 나머지 인원은 예약 후 입장표에서 링크로 보내면 돼요.":"고른 직원은 자기 앱에서 같은 입장표를 봐요."):(st.members.length?"고른 직원은 자기 앱에서 같은 입장표를 봐요. 나머지 인원은 예약 후 입장표에서 링크로 보내면 돼요.":"바로 예약하고, 입장표에서 링크를 카톡으로 보내면 돼요.")}</div>
   </div>`;
 }
@@ -647,8 +648,8 @@ function stopCompanion(){if(unsubCompanion)unsubCompanion();if(unsubCompanionRes
 function listenCompanion(){
   stopCompanion();
   if(!firebaseOn||!db||isAdminData()||!st.user)return;
-  const epoch=dataEpoch,date=st.date,emp=st.user.emp;
-  unsubCompanion=db.collection("companions").doc(docId(date,emp)).onSnapshot(snap=>{
+  const epoch=dataEpoch,date=st.date,pid=myPid();
+  unsubCompanion=db.collection("companions").doc(docId(date,pid)).onSnapshot(snap=>{
     if(epoch!==dataEpoch)return;
     const id=snap.exists&&snap.data().date===date?snap.data().reservationId:"";
     if(id===companionResId)return;
@@ -755,7 +756,7 @@ function refreshDataScope(force=false){
   // 입장호출은 오늘만 가능하므로, 관리자도 호출 탭에서는 항상 오늘 날짜를 봅니다(앱을 며칠 켜둔 경우 대비).
   if(!isAdminData()||st.adminTab==="call")st.date=todayDate();
   applySchedule(isAdminData()?todayDate():st.date);
-  const key=[st.user&&st.user.emp||"",isAdminData()?"admin":"staff",st.date].join("|");
+  const key=[myPid(),isAdminData()?"admin":"staff",st.date].join("|");
   if(!force&&key===dataScope)return;
   dataScope=key;dataEpoch++;overviewAt=0;overviewPending=null;queueControlsAt=0;
   for(const unsub of [unsubReservations,unsubPenalties,unsubQueueControls,unsubOwnQueue])if(unsub)unsub();
@@ -884,7 +885,7 @@ function liveClockText(){return new Date(Date.now()+(typeof clockOffsetMs==="num
 function updateTicketClock(){const el=document.getElementById("ticketClock");if(el)el.textContent=liveClockText()}
 function notificationPermission(){return typeof Notification==="undefined"?"unsupported":Notification.permission}
 function pushConnectionView(){
-  const permission=notificationPermission(),state=pushConnection.emp===(st.user&&st.user.emp)?pushConnection:{mode:"idle"};
+  const permission=notificationPermission(),state=pushConnection.emp===myPid()?pushConnection:{mode:"idle"};
   if(permission==="unsupported"||!("serviceWorker" in navigator))return{label:"알림 미지원",detail:"이 브라우저에서는 알림을 사용할 수 없습니다. 내 입장표에서 호출을 확인해주세요."};
   if(permission==="denied")return{label:"알림 차단됨",detail:"브라우저의 사이트 설정에서 알림을 허용한 뒤 다시 연결해주세요."};
   if(state.mode==="connecting")return{label:"연결 확인 중",detail:"이 기기의 알림 연결 상태를 확인하고 있습니다.",busy:true};
@@ -929,25 +930,25 @@ async function connectCallNotifications(requestPermission){
   if(!user){if(requestPermission)toast("직원 정보를 먼저 등록해주세요.");return}
   if(!("serviceWorker" in navigator)||notificationPermission()==="unsupported"){if(requestPermission)toast("이 브라우저는 호출 알림을 지원하지 않습니다.");return}
   let localReady=false;
-  pushConnection={mode:"connecting",emp:user.emp,reason:""};render();
+  pushConnection={mode:"connecting",emp:personId(user),reason:""};render();
   // Older versions stored success before registration. Never reuse that flag as proof of connection.
   localStorage.removeItem("sg_push_enabled");
   try{
     let permission=Notification.permission;
     if(requestPermission&&permission==="default")permission=await Notification.requestPermission();
     if(permission!=="granted"){
-      pushConnection={mode:"idle",emp:user.emp,reason:""};
+      pushConnection={mode:"idle",emp:personId(user),reason:""};
       if(requestPermission)toast(permission==="denied"?"브라우저 사이트 설정에서 알림을 허용해주세요.":"알림 권한이 허용되지 않았습니다.");
       return;
     }
     const registration=await ensureCallWorker();localReady=true;
-    if(!st.user||st.user.emp!==user.emp)return;
-    pushConnection={mode:"local",emp:user.emp,reason:"unconfigured"};
+    if(!st.user||myPid()!==personId(user))return;
+    pushConnection={mode:"local",emp:personId(user),reason:"unconfigured"};
     if(firebaseOn&&PUSH_VAPID_KEY&&typeof firebase.messaging==="function"&&await firebase.messaging.isSupported()){
       messaging=messaging||firebase.messaging();
       const token=await notificationTimeout(messaging.getToken({serviceWorkerRegistration:registration,vapidKey:PUSH_VAPID_KEY}));
       if(!token)throw new Error("PUSH_TOKEN_EMPTY");
-      if(!st.user||st.user.emp!==user.emp)return;
+      if(!st.user||myPid()!==personId(user))return;
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
       try{
         const response=await fetch(PUSH_REGISTER_ENDPOINT,{method:"POST",signal:controller.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({token,emp:user.emp,name:user.name,orgKey:user.orgKey||"",dept:user.dept})});
@@ -955,16 +956,16 @@ async function connectCallNotifications(requestPermission){
         const result=await response.json();
         if(result.ok!==true)throw new Error("PUSH_REGISTER_UNCONFIRMED");
       }finally{clearTimeout(timer)}
-      if(!st.user||st.user.emp!==user.emp)return;
-      pushConnection={mode:"push",emp:user.emp,reason:""};
+      if(!st.user||myPid()!==personId(user))return;
+      pushConnection={mode:"push",emp:personId(user),reason:""};
       // Foreground calls are displayed by the reservation snapshot listener only.
       // Also displaying onMessage would notify twice for the same call.
     }
     if(requestPermission)toast(pushConnection.mode==="push"?"백그라운드 호출 알림이 등록되었습니다.":"앱 실행 중 호출 알림이 켜졌습니다. 앱을 열어두세요.");
   }catch(error){
     console.warn("Call notification connection failed.");
-    if(st.user&&st.user.emp===user.emp){
-      pushConnection={mode:localReady?"local":"error",emp:user.emp,reason:"failed"};
+    if(st.user&&myPid()===personId(user)){
+      pushConnection={mode:localReady?"local":"error",emp:personId(user),reason:"failed"};
       if(requestPermission)toast(localReady?"앱 실행 중 알림만 사용 가능합니다. 추가 연결을 다시 시도해주세요.":"알림 연결에 실패했습니다. 다시 연결해주세요.");
     }
   }finally{render()}
@@ -985,10 +986,10 @@ function markCallNotified(r){
 }
 function callIsStale(r){const v=r.calledAt,t=v&&typeof v.toMillis==="function"?v.toMillis():Number(v||0);return t>0&&Date.now()-t>15*60*1000}
 function notifyCall(r){
-  if(!st.user||r.emp!==st.user.emp||r.date!==todayDate()||r.status!=="reserved"||r.callStatus!=="called")return;
+  if(!st.user||!r||personId(r)!==myPid()||r.date!==todayDate()||r.status!=="reserved"||r.callStatus!=="called")return;
   if(callIsStale(r)||!markCallNotified(r))return;
   // Once background push is registered, its service worker handles hidden tabs.
-  if(pushConnection.mode==="push"&&pushConnection.emp===st.user.emp&&document.visibilityState==="hidden")return;
+  if(pushConnection.mode==="push"&&pushConnection.emp===myPid()&&document.visibilityState==="hidden")return;
   if(navigator.vibrate)navigator.vibrate([250,120,250,120,400]);
   showCallNotification("🍚 지금 입장하세요",`${r.time} · 대기번호 ${String(queueNumberFor(r)).padStart(3,"0")}번 · ${r.callToken||"초록 입장표를 확인하세요"}`);
 }
@@ -1031,17 +1032,24 @@ function overflowCount(date,time){if(firebaseOn&&!isAdminData())return Math.max(
 function overflowRemain(date,time){const totalRemain=remain(date,time);if(overflowQuotaReleased())return totalRemain;return Math.max(0,Math.min(totalRemain,EARLY_OVERFLOW_QUOTA-overflowCount(date,time)))}
 function canBookTime(date,time,org=userOrganization(),needed=1){const size=Math.max(1,Math.trunc(Number(needed)||1));if(!connectionReady()||isQueueClosed(date,time)||!isEligibleTime(time,date,org)||remain(date,time)<size)return false;return !isOverflowChoice(time,date,org)||overflowRemain(date,time)>=size;}
 function status(rem,cap){if(rem<=0)return["마감","gray"];const p=rem/cap;if(p>.45)return["여유","good"];if(p>.18)return["보통","mid"];return["혼잡","bad"]}
-function myOnDate(date){return st.user?st.reservations.find(r=>r.emp===st.user.emp&&r.date===date&&r.status!=="cancelled"):null}
-function latest(){if(!st.user)return null;return st.reservations.filter(r=>r.emp===st.user.emp&&r.status!=="cancelled").sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time))[0]||null}
+function myOnDate(date){return st.user?st.reservations.find(r=>personId(r)===myPid()&&r.date===date&&r.status!=="cancelled"):null}
+function latest(){if(!st.user)return null;return st.reservations.filter(r=>personId(r)===myPid()&&r.status!=="cancelled").sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time))[0]||null}
 function code(date,time,emp){return"SGMEAL|"+date+"|"+time+"|"+emp}
-function docId(date,emp){return date+"_"+emp}
+function docId(date,key){return date+"_"+key}
+// 한 사람 = 국·부서·이름·번호 네 가지가 모두 같은 사람. 하나라도 다르면 다른 사람으로 따로 저장합니다.
+function personId(p){if(!p)return"";if(typeof p.pid==="string"&&/^[0-9]{4}-[0-9a-f]{8}$/.test(p.pid))return p.pid;const emp=String(p.emp||"");if(!/^[0-9]{4}$/.test(emp))return"";const s=[p.orgKey,p.dept,p.name].map(v=>String(v||"").normalize("NFC").replace(/\s+/g,"")).join("|");let h=0x811c9dc5;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0}return emp+"-"+h.toString(16).padStart(8,"0")}
+function myPid(){return personId(st.user)}
+// 동행 표시: 새 예약은 pid, 이전 예약(번호만 있던 때)은 번호
+function memberKey(m){return m&&(m.pid||m.emp)||""}
+// 이 날짜까지의 예약은 예전 방식(날짜_번호)으로 저장돼 있음
+const LEGACY_ID_UNTIL="2026-12-09",LEGACY_PENALTY_UNTIL="2026-12-14";
 function slotId(date,time){return date+"_"+time.replace(":","")}
 
 // 휴대폰 시계가 틀려도 10시 열림을 맞추도록, 서버 시각과의 차이를 재서 씁니다(예약 가능 여부는 서버 규칙이 한 번 더 확인).
 var clockOffsetMs=0;
 function serverNow(){return new Date(Date.now()+(typeof clockOffsetMs==="number"?clockOffsetMs:0))}
 // 새 버전이 올라가면 열려 있던 앱도 알아서 한 번 새로고침합니다. 배포할 때 APP_BUILD를 바꿉니다.
-const APP_BUILD="2026-12-09.1";
+const APP_BUILD="2026-12-10.1";
 let appReloadPending=false;
 function appUpdateBusy(){
   if((typeof reserve!=="undefined"&&reserve.pending)||(typeof reserveFirebase!=="undefined"&&reserveFirebase.pending)||(typeof callNext!=="undefined"&&callNext.pending))return true;
@@ -1234,15 +1242,15 @@ function drawQr(){
 
 function listenReservations(){
   if(!firebaseOn||!db)return;if(unsubReservations)unsubReservations();
-  const epoch=dataEpoch,admin=isAdminData(),emp=st.user&&st.user.emp,date=st.date;
-  if(!admin&&!emp){dataState.reservation="ready";return;}
-  const query=admin?db.collection("reservations").where("date","==",date):db.collection("reservations").doc(docId(date,emp));
+  const epoch=dataEpoch,admin=isAdminData(),pid=st.user?myPid():"",date=st.date;
+  if(!admin&&!pid){dataState.reservation="ready";return;}
+  const query=admin?db.collection("reservations").where("date","==",date):db.collection("reservations").doc(docId(date,pid));
   unsubReservations=query.onSnapshot({includeMetadataChanges:true},snap=>{
     if(epoch!==dataEpoch)return;
     const previous=confirmedReservations;
     const next=admin?snap.docs.map(d=>({id:d.id,...d.data()})):snap.exists?[{id:snap.id,...snap.data()}]:[];
     dataState.reservation=snapshotState(snap);
-    if(dataState.reservation==="ready"){if(st.user)next.filter(r=>r.emp===st.user.emp&&r.callStatus==="called"&&(previous.get(r.id)?.callStatus!=="called"||previous.get(r.id)?.callBatchId!==r.callBatchId)).forEach(notifyCall);confirmedReservations=new Map(next.map(r=>[r.id,r]));}
+    if(dataState.reservation==="ready"){if(st.user)next.filter(r=>personId(r)===myPid()&&r.callStatus==="called"&&(previous.get(r.id)?.callStatus!=="called"||previous.get(r.id)?.callBatchId!==r.callBatchId)).forEach(notifyCall);confirmedReservations=new Map(next.map(r=>[r.id,r]));}
     st.reservations=next;reservationSnapshotReady=dataState.reservation==="ready";
     if(!admin)listenOwnQueue(next.find(r=>r.status!=="cancelled"));else migrateLegacyLedgers();
     render();
@@ -1264,8 +1272,10 @@ async function listenNotices(){
 }
 function listenPenalties(){
   if(!firebaseOn||!db)return;if(unsubPenalties)unsubPenalties();unsubPenalties=null;
-  const emp=st.user&&st.user.emp,epoch=dataEpoch;if(!emp){dataState.penalty="ready";return;}
-  unsubPenalties=db.collection("penalties").doc(emp).onSnapshot({includeMetadataChanges:true},snap=>{if(epoch!==dataEpoch)return;st.penalties=snap.exists?{[emp]:snap.data()}:{};dataState.penalty=snapshotState(snap);render();},err=>{if(epoch===dataEpoch)dataFailure("penalty",err)});
+  const pid=st.user?myPid():"",epoch=dataEpoch;if(!pid){dataState.penalty="ready";return;}
+  let legacy=null;const u=st.user;
+  if(todayDate()<=LEGACY_PENALTY_UNTIL)db.collection("penalties").doc(u.emp).get().then(s=>{if(epoch!==dataEpoch||!s.exists)return;const p=s.data();if(staffKey(p.name)!==staffKey(u.name)||staffKey(p.dept)!==staffKey(u.dept))return;legacy=p;if(!st.penalties[pid]){st.penalties={[pid]:p};render();}}).catch(console.error);
+  unsubPenalties=db.collection("penalties").doc(pid).onSnapshot({includeMetadataChanges:true},snap=>{if(epoch!==dataEpoch)return;st.penalties=snap.exists?{[pid]:snap.data()}:legacy?{[pid]:legacy}:{};dataState.penalty=snapshotState(snap);render();},err=>{if(epoch===dataEpoch)dataFailure("penalty",err)});
 }
 function isLateReservationStatus(status){
   return status==="late" || status==="late_reserved";
@@ -1300,9 +1310,9 @@ async function reserve(){
   if(!isEligibleTime(time,bookingDate,org)){st.slot=assigned;return toast(`${org.name}은 ${assigned}부터 예약할 수 있습니다.`)}
   if(isQueueClosed(bookingDate,time))return toast("운영이 마감된 시간대입니다. 다른 시간을 선택해주세요.");
   if(!canBookTime(bookingDate,time,org,partySize))return toast(remain(bookingDate,time)<partySize?`${partySize}명이 함께 예약할 잔여석이 부족합니다.`:isOverflowChoice(time,bookingDate,org)?"선택한 시간의 공유 좌석이 마감되었습니다.":"선택한 시간이 마감되었습니다.");
-  if(isBlocked(user.emp,bookingDate))return toast(blockMessage(user.emp,bookingDate));
+  if(isBlocked(personId(user),bookingDate))return toast(blockMessage(personId(user),bookingDate));
   const companion=todayCompanion();if(companion)return toast(`이미 ${companion.name}님 단체 예약에 동행으로 포함돼 있어요.`);
-  const members=partySize>1?(st.members||[]).map(m=>({emp:m.emp,name:m.name,dept:m.dept||""})).slice(0,partySize-1):[];
+  const members=partySize>1?(st.members||[]).map(m=>({emp:m.emp,pid:memberKey(m),name:m.name,orgKey:m.orgKey||"",dept:m.dept||""})).slice(0,partySize-1):[];
   const booking={bookingDate,user,time,org:{...org},assigned,partySize,members,overflow:isOverflowChoice(time,bookingDate,org),late:false};
   st.date=bookingDate;reserve.pending=true;render();
   try{
@@ -1311,7 +1321,7 @@ async function reserve(){
     if(remain(bookingDate,time)<partySize)return toast(`${partySize}명이 함께 예약할 잔여석이 부족합니다.`);
     const {late,overflow}=booking;
     const queueNumber=Math.max(0,...st.reservations.filter(r=>r.date===bookingDate&&r.time===time).map(r=>Number(r.queueNumber)||0))+1;
-    const item={id:docId(bookingDate,user.emp),name:user.name,orgKey:org.key,orgName:org.name,dept:user.dept,emp:user.emp,date:bookingDate,time,originalTime:time,assignedTime:assigned,isOverflow:overflow,queueNumber,requeueCount:0,callStatus:"waiting",reservationType:partySize>1?"group":"individual",partySize,meal:"점심식사",place:"본관 구내식당",loc:"서구청 본관 지하 1층",...(typeof clientInfo==="function"?{client:clientInfo()}:{}),status:late?"late":"reserved",qrEligible:!late,code:late?"":code(bookingDate,time,user.emp),members:booking.members,shareKey:"",createdAt:Date.now()};
+    const item={id:docId(bookingDate,personId(user)),pid:personId(user),name:user.name,orgKey:org.key,orgName:org.name,dept:user.dept,emp:user.emp,date:bookingDate,time,originalTime:time,assignedTime:assigned,isOverflow:overflow,queueNumber,requeueCount:0,callStatus:"waiting",reservationType:partySize>1?"group":"individual",partySize,meal:"점심식사",place:"본관 구내식당",loc:"서구청 본관 지하 1층",...(typeof clientInfo==="function"?{client:clientInfo()}:{}),status:late?"late":"reserved",qrEligible:!late,code:late?"":code(bookingDate,time,personId(user)),members:booking.members,shareKey:"",createdAt:Date.now()};
     // Rebooking a canceled local reservation replaces its stable document ID.
     st.reservations=st.reservations.filter(r=>r.id!==item.id);st.reservations.push(item);
     st.members=[];st.memberResults=[];saveLocal();go("my");toast(late?lateReservationNotice():partySize>1?`${partySize}명 단체 예약이 완료되었습니다.`:"개인 예약이 완료되었습니다.");
@@ -1328,15 +1338,15 @@ async function reserveFirebase(booking=null){
   const {bookingDate,user,time,org,assigned,partySize,overflow,late}=booking,members=booking.members||[],shareKey=partySize>1?newShareKey():"";
   const slot=SLOTS.find(s=>s[0]===time);
   if(!org||!slot||!isEligibleTime(time,bookingDate,org))return toast("운영 중인 회차를 선택해주세요.");
-  const cap=slot[1],rRef=db.collection("reservations").doc(docId(bookingDate,user.emp)),sRef=db.collection("slotCounts").doc(slotId(bookingDate,time));
+  const cap=slot[1],rRef=db.collection("reservations").doc(docId(bookingDate,personId(user))),sRef=db.collection("slotCounts").doc(slotId(bookingDate,time));
   const bookingEpoch=dataEpoch,bookingUser=st.user;
-  const inBookingScope=()=>dataEpoch===bookingEpoch&&st.user===bookingUser&&st.user&&st.user.emp===user.emp&&st.date===bookingDate&&todayDate()===bookingDate;
+  const inBookingScope=()=>dataEpoch===bookingEpoch&&st.user===bookingUser&&st.user&&myPid()===personId(user)&&st.date===bookingDate&&todayDate()===bookingDate;
   // Only server-confirmed data can recover an uncertain transaction response.
   const showConfirmedReservation=(snap,message)=>{
     if(!inBookingScope()||!snap.exists||snap.metadata&&(snap.metadata.fromCache||snap.metadata.hasPendingWrites))return false;
     const data=snap.data();
-    if(data.emp!==user.emp||data.date!==bookingDate||data.status==="cancelled")return false;
-    const item={...data,id:docId(bookingDate,user.emp)};
+    if(personId(data)!==personId(user)||data.date!==bookingDate||data.status==="cancelled")return false;
+    const item={...data,id:docId(bookingDate,personId(user))};
     st.reservations=st.reservations.filter(r=>r.id!==item.id);st.reservations.push(item);
     confirmedReservations.set(item.id,item);dataState.reservation="ready";reservationSnapshotReady=true;
     listenOwnQueue(item);go("my");toast(message);return true;
@@ -1353,14 +1363,14 @@ async function reserveFirebase(booking=null){
       const liveCap=liveSlot[1];
       const rSnap=await tx.get(rRef);
       if(rSnap.exists&&rSnap.data().status!=="cancelled"){existingReservation=rSnap;throw new Error("EXISTS");}
-      const pSnap=await tx.get(db.collection("penalties").doc(user.emp));
+      const pSnap=await tx.get(db.collection("penalties").doc(personId(user)));
       if(pSnap.exists&&pSnap.data().blockDate===bookingDate)throw new Error("BLOCKED");
-      const ownCompanion=await tx.get(db.collection("companions").doc(docId(bookingDate,user.emp)));
+      const ownCompanion=await tx.get(db.collection("companions").doc(docId(bookingDate,personId(user))));
       if(ownCompanion.exists)throw new Error("IS_COMPANION");
       for(const m of members){
-        const mRes=await tx.get(db.collection("reservations").doc(docId(bookingDate,m.emp)));
+        const mRes=await tx.get(db.collection("reservations").doc(docId(bookingDate,memberKey(m))));
         if(mRes.exists&&mRes.data().status!=="cancelled")throw new Error("MEMBER_BOOKED|"+m.name);
-        const mComp=await tx.get(db.collection("companions").doc(docId(bookingDate,m.emp)));
+        const mComp=await tx.get(db.collection("companions").doc(docId(bookingDate,memberKey(m))));
         if(mComp.exists)throw new Error("MEMBER_TAKEN|"+m.name);
       }
       const controlSnap=await tx.get(db.collection("queueControls").doc(queueControlKey(bookingDate,time)));
@@ -1373,11 +1383,11 @@ async function reserveFirebase(booking=null){
       if(!late&&count+partySize>liveCap)throw new Error("FULL");
       if(!late&&overflow&&!overflowQuotaReleased()&&overflowCountNow+partySize>EARLY_OVERFLOW_QUOTA)throw new Error("OVERFLOW_FULL");
       const now=firebase.firestore.FieldValue.serverTimestamp();
-      const item={name:user.name,orgKey:org.key,orgName:org.name,dept:user.dept,emp:user.emp,date:bookingDate,time,originalTime:time,assignedTime:assigned,isOverflow:overflow,queueNumber,requeueCount:0,callStatus:"waiting",reservationType:partySize>1?"group":"individual",partySize,meal:"점심식사",place:"본관 구내식당",loc:"서구청 본관 지하 1층",...(typeof clientInfo==="function"?{client:clientInfo()}:{}),status:late?"late":"reserved",qrEligible:!late,code:late?"":code(bookingDate,time,user.emp),members,shareKey,createdAt:now,updatedAt:now};
+      const item={pid:personId(user),name:user.name,orgKey:org.key,orgName:org.name,dept:user.dept,emp:user.emp,date:bookingDate,time,originalTime:time,assignedTime:assigned,isOverflow:overflow,queueNumber,requeueCount:0,callStatus:"waiting",reservationType:partySize>1?"group":"individual",partySize,meal:"점심식사",place:"본관 구내식당",loc:"서구청 본관 지하 1층",...(typeof clientInfo==="function"?{client:clientInfo()}:{}),status:late?"late":"reserved",qrEligible:!late,code:late?"":code(bookingDate,time,personId(user)),members,shareKey,createdAt:now,updatedAt:now};
       if(!late)tx.set(sRef,{...queueLedgerPatch(sData,null,item),cap:liveCap,count:count+partySize,overflowCount:overflowCountNow+(overflow?partySize:0),nextQueueNumber:queueNumber,updatedAt:now},{merge:true});
       tx.set(rRef,item);
-      for(const m of members)tx.set(db.collection("companions").doc(docId(bookingDate,m.emp)),{reservationId:docId(bookingDate,user.emp),ownerEmp:user.emp,ownerName:user.name,date:bookingDate,time,createdAt:now});
-      if(shareKey)tx.set(db.collection("shares").doc(shareKey),{reservationId:docId(bookingDate,user.emp),date:bookingDate,createdAt:now});
+      for(const m of members)tx.set(db.collection("companions").doc(docId(bookingDate,memberKey(m))),{reservationId:docId(bookingDate,personId(user)),ownerEmp:user.emp,ownerPid:personId(user),ownerName:user.name,date:bookingDate,time,createdAt:now});
+      if(shareKey)tx.set(db.collection("shares").doc(shareKey),{reservationId:docId(bookingDate,personId(user)),date:bookingDate,createdAt:now});
     });
     st.members=[];st.memberResults=[];
     if(!inBookingScope())return;
@@ -1413,7 +1423,7 @@ async function reserveFirebase(booking=null){
           if(!inBookingScope())return;
           if(showConfirmedReservation(snap,"예약이 확인되었습니다. 입장표를 확인해주세요."))return;
           const confirmed=snap.metadata&&!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites;
-          if(confirmed&&(!snap.exists||(snap.data().emp===user.emp&&snap.data().date===bookingDate&&snap.data().status==="cancelled")))toast(`${reason} 저장된 예약이 없으니 다시 예약해주세요.`);
+          if(confirmed&&(!snap.exists||(personId(snap.data())===personId(user)&&snap.data().date===bookingDate&&snap.data().status==="cancelled")))toast(`${reason} 저장된 예약이 없으니 다시 예약해주세요.`);
           else toast(`${reason} 예약 여부를 확인하지 못했어요. 연결 후 입장표를 다시 확인해주세요.`);
         }catch(confirmError){
           console.error(confirmError);
@@ -1431,7 +1441,7 @@ function reduceUnnamed(d){return Math.max(0,d.size-1-d.members.length)}
 function drawReduceParty(){
   const d=reduceDraft;if(!d)return;const unnamed=reduceUnnamed(d),after=d.size-d.remove.length-d.unnamedRemove,busy=!!applyReduceParty.pending;
   openModal("인원 줄이기",`<div class="sub" style="margin-bottom:12px">지금 ${d.size}명이에요. 빠질 사람을 골라주세요. 대표자는 빠질 수 없어요.</div>
-    ${d.members.length?`<div class="reduce-list">${d.members.map(m=>`<label class="reduce-row"><input type="checkbox" ${d.remove.includes(m.emp)?"checked":""} ${busy?"disabled":""} onchange="toggleReduceMember('${esc(m.emp)}')"><span><b>${esc(m.name)}</b> <small>${esc(m.dept||"")}</small></span></label>`).join("")}</div>`:""}
+    ${d.members.length?`<div class="reduce-list">${d.members.map(m=>`<label class="reduce-row"><input type="checkbox" ${d.remove.includes(memberKey(m))?"checked":""} ${busy?"disabled":""} onchange="toggleReduceMember('${esc(memberKey(m))}')"><span><b>${esc(m.name)}</b> <small>${esc(m.dept||"")}</small></span></label>`).join("")}</div>`:""}
     ${unnamed?`<div class="party-inline" style="margin-top:10px"><span>이름 없이 잡은 ${unnamed}명 중 빼기</span><div class="party-stepper"><button onclick="changeReduceUnnamed(-1)" aria-label="한 명 덜 빼기" ${busy?"disabled":""}>−</button><div class="party-count">${d.unnamedRemove}명</div><button onclick="changeReduceUnnamed(1)" aria-label="한 명 더 빼기" ${busy?"disabled":""}>＋</button></div></div>`:""}
     <div class="tiny" style="margin:12px 2px">줄인 뒤 총 <b>${after}명</b>${after===1?" · 개인 예약으로 바뀌어요":""}</div>
     <button class="btn primary full" onclick="applyReduceParty()" ${after<d.size&&!busy?"":"disabled"}>${busy?"줄이는 중…":after<d.size?`${after}명으로 줄이기`:"빠질 사람을 골라주세요"}</button>`);
@@ -1442,21 +1452,21 @@ async function applyReduceParty(){
   const d=reduceDraft;if(!d||applyReduceParty.pending)return;
   if(!d.remove.length&&!d.unnamedRemove)return toast("빠질 사람을 골라주세요.");
   const done=(next,keep)=>{const type=next>1?"group":"individual";st.reservations=st.reservations.map(v=>v.id===d.id?{...v,partySize:next,members:keep,reservationType:type}:v);reduceDraft=null;closeModal();render();toast(`${next}명으로 줄였어요. 빈자리는 다른 분이 예약할 수 있어요.`);};
-  if(!firebaseOn){const r=st.reservations.find(v=>v.id===d.id);if(!canReduceParty(r))return toast("지금은 인원을 줄일 수 없어요.");const keep=(r.members||[]).filter(m=>!d.remove.includes(m.emp)),cut=(r.members||[]).length-keep.length+Math.min(d.unnamedRemove,reduceUnnamed(d));const next=Math.max(1,partySizeOf(r)-cut);r.partySize=next;r.members=keep;r.reservationType=next>1?"group":"individual";saveLocal();reduceDraft=null;closeModal();render();return toast(`${next}명으로 줄였어요.`);}
+  if(!firebaseOn){const r=st.reservations.find(v=>v.id===d.id);if(!canReduceParty(r))return toast("지금은 인원을 줄일 수 없어요.");const keep=(r.members||[]).filter(m=>!d.remove.includes(memberKey(m))),cut=(r.members||[]).length-keep.length+Math.min(d.unnamedRemove,reduceUnnamed(d));const next=Math.max(1,partySizeOf(r)-cut);r.partySize=next;r.members=keep;r.reservationType=next>1?"group":"individual";saveLocal();reduceDraft=null;closeModal();render();return toast(`${next}명으로 줄였어요.`);}
   applyReduceParty.pending=true;drawReduceParty();
   const rRef=db.collection("reservations").doc(d.id);
   try{
     const result=await db.runTransaction(async tx=>{
       const snap=await tx.get(rRef);if(!snap.exists)throw new Error("NO");
       const r=snap.data();if(r.status!=="reserved"||reservationTimePassed(r))throw new Error("INVALID_STATUS");
-      const size=partySizeOf(r),members=Array.isArray(r.members)?r.members:[],keep=members.filter(m=>!d.remove.includes(m.emp)),removed=members.filter(m=>d.remove.includes(m.emp));
+      const size=partySizeOf(r),members=Array.isArray(r.members)?r.members:[],keep=members.filter(m=>!d.remove.includes(memberKey(m))),removed=members.filter(m=>d.remove.includes(memberKey(m)));
       const cut=removed.length+Math.min(d.unnamedRemove,Math.max(0,size-1-members.length)),next=size-cut;
       if(cut<1||next<1)throw new Error("NOTHING");
       const sRef=r.qrEligible!==false?db.collection("slotCounts").doc(slotId(r.date,r.time)):null;
       const sSnap=sRef?await tx.get(sRef):null,sData=sSnap&&sSnap.exists?sSnap.data():{};
       const now=firebase.firestore.FieldValue.serverTimestamp(),type=next>1?"group":"individual",after={...r,partySize:next,members:keep,reservationType:type};
       tx.update(rRef,{partySize:next,members:keep,reservationType:type,updatedAt:now});
-      for(const m of removed)tx.delete(db.collection("companions").doc(docId(r.date,m.emp)));
+      for(const m of removed)tx.delete(db.collection("companions").doc(docId(r.date,memberKey(m))));
       if(sRef)tx.set(sRef,{...queueLedgerPatch(sData,r,after),count:Math.max(0,(Number(sData.count)||0)-cut),overflowCount:Math.max(0,(Number(sData.overflowCount)||0)-(r.isOverflow?cut:0)),updatedAt:now},{merge:true});
       return {next,keep};
     });
@@ -1497,7 +1507,7 @@ async function cancelFirebase(idv){
       const sSnap=sRef?await tx.get(sRef):null,sData=sSnap&&sSnap.exists?sSnap.data():{};
       const now=firebase.firestore.FieldValue.serverTimestamp(),after={...r,status:"cancelled"};
       tx.update(rRef,{status:"cancelled",updatedAt:now});
-      for(const m of (r.members||[]))tx.delete(db.collection("companions").doc(docId(r.date,m.emp)));
+      for(const m of (r.members||[]))tx.delete(db.collection("companions").doc(docId(r.date,memberKey(m))));
       if(r.shareKey)tx.delete(db.collection("shares").doc(r.shareKey));
       if(sRef)tx.set(sRef,{...queueLedgerPatch(sData,r,after),count:Math.max(0,(Number(sData.count)||0)-partySizeOf(r)),overflowCount:Math.max(0,(Number(sData.overflowCount)||0)-(r.isOverflow?partySizeOf(r):0)),updatedAt:now},{merge:true});
     });
@@ -1577,7 +1587,7 @@ async function markNoShow(idv){
   if(r.status==="checkedin")return toast("이미 입장 처리된 예약입니다.");
   if(r.status!=="reserved")return toast("정상 예약 상태에서만 노쇼 처리할 수 있습니다.");
   r.status="noshow";
-  st.penalties[r.emp]={emp:r.emp,name:r.name,dept:r.dept,blockDate:nextDate(r.date),sourceDate:r.date,createdAtMs:Date.now()};
+  st.penalties[personId(r)]={pid:personId(r),emp:r.emp,name:r.name,orgKey:r.orgKey||"",dept:r.dept,blockDate:nextDate(r.date),sourceDate:r.date,createdAtMs:Date.now()};
   saveLocal();render();toast(`${r.name}님 노쇼 처리: 다음날 예약이 제한됩니다.`);
 }
 async function markNoShowFirebase(idv){
@@ -1593,7 +1603,7 @@ async function markNoShowFirebase(idv){
       const now=firebase.firestore.FieldValue.serverTimestamp();
       tx.update(rRef,{status:"noshow",updatedAt:now});
       if(sRef)tx.set(sRef,{...queueLedgerPatch(sData,r,{...r,status:"noshow"}),count:Math.max(0,(Number(sData.count)||0)-partySizeOf(r)),overflowCount:Math.max(0,(Number(sData.overflowCount)||0)-(r.isOverflow?partySizeOf(r):0)),updatedAt:now},{merge:true});
-      tx.set(db.collection("penalties").doc(r.emp),{emp:r.emp,name:r.name,dept:r.dept,blockDate:nextDate(r.date),sourceDate:r.date,createdAt:now},{merge:true});
+      tx.set(db.collection("penalties").doc(personId(r)),{pid:personId(r),emp:r.emp,name:r.name,orgKey:r.orgKey||"",dept:r.dept,blockDate:nextDate(r.date),sourceDate:r.date,createdAt:now},{merge:true});
     });
     toast("노쇼 처리되었습니다. 다음날 예약이 제한됩니다.");
   }catch(e){console.error(e);const msg=String(e.message||"");toast(msg.includes("CHECKED")?"이미 입장 처리된 예약입니다.":msg.includes("INVALID_STATUS")?"정상 예약 상태에서만 노쇼 처리할 수 있습니다.":"노쇼 처리 중 오류가 발생했습니다.")}
@@ -1624,7 +1634,7 @@ async function completeReservationCheckin(idv,qrText=null){
       const r=snap.exists?snap.data():null;
       const invalid=checkinValidationMessage(r,qrText);
       if(invalid)return {error:invalid};
-      const penaltySnap=await tx.get(db.collection("penalties").doc(r.emp));
+      const penaltySnap=await tx.get(db.collection("penalties").doc(personId(r)));
       const blocked=checkinValidationMessage(r,qrText,penaltySnap.exists?penaltySnap.data():null);
       if(blocked)return {error:blocked};
       const sRef=r.status==="reserved"&&r.qrEligible!==false?db.collection("slotCounts").doc(slotId(r.date,r.time)):null;
@@ -1637,7 +1647,7 @@ async function completeReservationCheckin(idv,qrText=null){
     });
   }
   const r=st.reservations.find(x=>x.id===idv);
-  const invalid=checkinValidationMessage(r,qrText,r&&st.penalties[r.emp]);
+  const invalid=checkinValidationMessage(r,qrText,r&&st.penalties[personId(r)]);
   if(invalid)return {error:invalid};
   r.status="checkedin";saveLocal();render();
   return {reservation:r};
@@ -1652,7 +1662,7 @@ async function checkinByCode(text){
   if(!text)return "QR 정보가 없습니다.";
   // Date and employee number locate the record; the full stored code must also match.
   const qrText=String(text),parts=qrText.split("|");
-  if(parts.length!==4||parts[0]!=="SGMEAL"||!/^\d{4}-\d{2}-\d{2}$/.test(parts[1])||!/^\d{2}:\d{2}$/.test(parts[2])||!/^\d{4}$/.test(parts[3]))return "서구밥상 예약 QR 코드가 아닙니다.";
+  if(parts.length!==4||parts[0]!=="SGMEAL"||!/^\d{4}-\d{2}-\d{2}$/.test(parts[1])||!/^\d{2}:\d{2}$/.test(parts[2])||!/^\d{4}(-[0-9a-f]{8})?$/.test(parts[3]))return "서구밥상 예약 QR 코드가 아닙니다.";
   try{
     const result=await completeReservationCheckin(docId(parts[1],parts[3]),qrText);
     if(result.error)return result.error;
@@ -1662,7 +1672,7 @@ async function checkinByCode(text){
 }
 
 
-function historyView(){const list=historyRows.filter(r=>st.user&&r.emp===st.user.emp).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));return `<div class="card"><div class="row"><div class="title" style="margin:0">최근 30일 예약 내역</div><button class="btn light small" onclick="toggleHistory()">닫기</button></div><div class="line"></div>${historyLoading?"불러오는 중…":historyError?esc(historyError):!list.length?"최근 30일 예약 내역이 없습니다.":list.map(r=>`<div class="reservation-item"><div class="row"><div><div style="font-weight:900">${pretty(r.date)} ${esc(r.time)}</div><div class="sub">${reservationLabel(r)} · ${partySizeOf(r)}명 · ${esc(r.place)}</div></div><span class="pill">${r.status==="checkedin"?"입장완료":r.status==="cancelled"?"취소":r.status==="noshow"?"노쇼":"예약"}</span></div></div>`).join("")}</div>`;}
+function historyView(){const list=historyRows.filter(r=>st.user&&personId(r)===myPid()).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));return `<div class="card"><div class="row"><div class="title" style="margin:0">최근 30일 예약 내역</div><button class="btn light small" onclick="toggleHistory()">닫기</button></div><div class="line"></div>${historyLoading?"불러오는 중…":historyError?esc(historyError):!list.length?"최근 30일 예약 내역이 없습니다.":list.map(r=>`<div class="reservation-item"><div class="row"><div><div style="font-weight:900">${pretty(r.date)} ${esc(r.time)}</div><div class="sub">${reservationLabel(r)} · ${partySizeOf(r)}명 · ${esc(r.place)}</div></div><span class="pill">${r.status==="checkedin"?"입장완료":r.status==="cancelled"?"취소":r.status==="noshow"?"노쇼":"예약"}</span></div></div>`).join("")}</div>`;}
 function adminView(){return `<div class="card"><div class="row"><div><div class="title" style="margin:0">관리자</div></div><button class="btn light small" onclick="closeAdmin()">관리자 로그아웃</button></div><div class="line"></div><div class="admin-tabs"><button class="${st.adminTab==="call"?"active":""}" onclick="setAdminTab('call')">입장호출</button>${SHOW_QR?`<button class="${st.adminTab==="camera"?"active":""}" onclick="setAdminTab('camera')">QR확인</button>`:""}<button class="${st.adminTab==="reservations"?"active":""}" onclick="setAdminTab('reservations')">예약자</button><button class="${st.adminTab==="schedule"?"active":""}" onclick="setAdminTab('schedule')">시간·인원</button><button class="${st.adminTab==="notice"?"active":""}" onclick="setAdminTab('notice')">공지</button></div>${adminPanel()}</div>`}
 function adminPanel(){if(st.adminTab==="call")return callPanel();if(st.adminTab==="schedule")return schedulePanel();if(st.adminTab==="camera")return cameraPanel();if(st.adminTab==="reservations")return reservationPanel();return noticePanel()}
 function callBreakdown(rows){const groups=rows.filter(r=>partySizeOf(r)>1),solo=totalPeople(rows.filter(r=>partySizeOf(r)<=1));if(!groups.length)return "";return `<div class="call-breakdown">${solo?`<span>개인 ${solo}명</span>`:""}${groups.map(r=>`<span class="cb-group">단체 ${String(queueNumberFor(r)).padStart(3,"0")}번 · ${partySizeOf(r)}명</span>`).join("")}</div>`}
@@ -1696,14 +1706,14 @@ function closeModal(){document.getElementById("modal").classList.remove("show")}
 function rules(){const caps=new Set(SLOTS.map(v=>v[1])),total=SLOTS.reduce((n,v)=>n+v[1],0),gaps=new Set(SLOTS.slice(1).map((v,i)=>{const t=x=>{const [h,m]=x.split(":").map(Number);return h*60+m};return t(v[0])-t(SLOTS[i][0])}));const sub=[gaps.size===1?`타임당 ${[...gaps][0]}분`:"",caps.size===1?`${SLOTS[0][1]}명씩`:"",`총 ${total}명`].filter(Boolean).join(" · ");openModal("이용 안내",`<div class="guide">${haeon("wave","hx-guide",true)}<div class="g-card g-orange"><span class="g-label">예약</span><b class="g-big">10:00~11:00</b><span class="g-tag">선착순</span></div><div class="g-card"><span class="g-label">입장 시간</span><div class="g-chips">${SLOTS.map(v=>`<span>${v[0]}</span>`).join("")}</div><div class="g-sub">${sub}</div></div><div class="g-title">이용 순서</div><ol class="g-steps"><li><i>1</i><span>시간을 골라 예약해요<small>혼자 또는 최대 10명</small></span></li><li><i>2</i><span>내 시간에 식당 앞에서 기다려요</span></li><li><i class="g-go">3</i><span>입장표가 <b class="g-green">초록색</b>이 되면 들어가요</span></li></ol><div class="g-title">이럴 땐</div><div class="g-faq"><div><b>호출을 놓쳤어요</b><span>같은 시간 안에 한 번 다시 대기할 수 있어요</span></div><div><b>예약 시간이 지났어요</b><span>12:15 이후에 식사해요</span></div><div><b>기다리는 중이에요</b><span>화면을 켜두세요. 꺼지면 알림이 안 와요</span></div></div><div class="g-worker"><b>현업근로자</b><span>11:30~11:40</span></div></div>`)}
 
 function editUser(){if(!st.user)return updateLoginState();const org=userOrganization();openModal("정보수정",`<div class="form"><input id="editName" class="input" value="${esc(st.user.name)}"><select id="editOrg" class="select" onchange="populateDeptSelect('editOrg','editDept')">${organizationOptions(org?org.key:"")}</select><select id="editDept" class="select">${departmentOptions(org?org.key:"",st.user.dept)}</select><input id="editEmp" class="input" value="${esc(st.user.emp)}" placeholder="${empHint(org?org.key:"")}" maxlength="4" inputmode="numeric"><button class="btn primary full" onclick="applyEditUser()">저장</button></div>`)}
-function applyEditUser(){if(reserve.pending||reserveFirebase.pending)return;const name=document.getElementById("editName").value.trim(),orgKey=document.getElementById("editOrg").value,dept=document.getElementById("editDept").value,emp=document.getElementById("editEmp").value.trim(),org=organizationByKey(orgKey);if(!name||!org||!org.departments.includes(dept)||!/^[0-9]{4}$/.test(emp))return toast("입력값을 다시 확인해주세요.");st.user={name,orgKey,dept,emp};st.slot=assignedSlot(orgKey,todayDate());saveLocal();refreshDataScope();closeModal();render();toast("소속 정보가 수정되었습니다.");syncStaffProfile();if(notificationPermission()==="granted")setupPushMessaging(false)}
+function applyEditUser(){if(reserve.pending||reserveFirebase.pending)return;const name=document.getElementById("editName").value.trim(),orgKey=document.getElementById("editOrg").value,dept=document.getElementById("editDept").value,emp=document.getElementById("editEmp").value.trim(),org=organizationByKey(orgKey);if(!name||!org||!org.departments.includes(dept)||!/^[0-9]{4}$/.test(emp))return toast("입력값을 다시 확인해주세요.");if(personId({name,orgKey,dept,emp})!==myPid()&&(myOnDate(todayDate())||todayCompanion()))return toast("오늘 예약이 있어 지금은 바꿀 수 없어요. 내일 바꿔주세요.");st.user={name,orgKey,dept,emp};st.slot=assignedSlot(orgKey,todayDate());saveLocal();refreshDataScope();closeModal();render();toast("소속 정보가 수정되었습니다.");syncStaffProfile();if(notificationPermission()==="granted")setupPushMessaging(false)}
 function logout(){if(reserve.pending||reserveFirebase.pending)return toast("예약 저장을 마친 뒤 다시 시도해주세요.");st.user=null;const adminCleared=setAdminSession(false);stopScanner();try{localStorage.removeItem("sg_real_user")}catch(e){console.warn(e)}refreshDataScope();populateOrganizationSelect("org","");populateDeptSelect("org","dept","");updateLoginState();render();toast(adminCleared?"로그아웃되었습니다.":"저장된 관리자 정보를 지우지 못했어요. 브라우저의 사이트 데이터를 삭제해주세요.");}
 async function toggleHistory(){
   st.showHistory=!st.showHistory;if(!st.showHistory){render();return;}
-  if(!firebaseOn){historyRows=st.reservations.filter(r=>st.user&&r.emp===st.user.emp);render();return;}
-  const emp=st.user&&st.user.emp,epoch=dataEpoch;if(!emp)return;
+  if(!firebaseOn){historyRows=st.reservations.filter(r=>st.user&&personId(r)===myPid());render();return;}
+  const pid=st.user?myPid():"",emp=st.user&&st.user.emp,epoch=dataEpoch;if(!pid)return;
   historyLoading=true;historyError="";render();
-  try{const dates=Array.from({length:30},(_,i)=>{const d=new Date(todayDate()+"T00:00:00");d.setDate(d.getDate()-i-1);return fmt(d)});const snaps=await Promise.all(dates.map(date=>db.collection("reservations").doc(docId(date,emp)).get({source:"server"})));if(epoch!==dataEpoch)return;historyRows=snaps.filter(s=>s.exists).map(s=>({id:s.id,...s.data()}));}
+  try{const dates=Array.from({length:30},(_,i)=>{const d=new Date(todayDate()+"T00:00:00");d.setDate(d.getDate()-i-1);return fmt(d)});const snaps=await Promise.all(dates.map(date=>db.collection("reservations").doc(docId(date,date<=LEGACY_ID_UNTIL?emp:pid)).get({source:"server"})));if(epoch!==dataEpoch)return;historyRows=snaps.filter(s=>s.exists).map(s=>({id:s.id,...s.data()})).filter(r=>personId(r)===pid);}
   catch(err){if(epoch===dataEpoch)historyError="지난 내역을 불러오지 못했습니다. 다시 열어주세요.";}
   finally{if(epoch===dataEpoch){historyLoading=false;render();}}
 }
@@ -1812,7 +1822,7 @@ async function callNext(size){
     return;
   }
   waiting.forEach(r=>{r.callStatus="called";r.callToken=token;r.callBatchId=batchId;r.calledAt=Date.now()});
-  waiting.filter(r=>st.user&&r.emp===st.user.emp).forEach(notifyCall);
+  waiting.filter(r=>st.user&&personId(r)===myPid()).forEach(notifyCall);
   saveLocal();render();toast(`${time} 대기자 ${calledPeople}명을 호출했습니다.`);
 }
 async function closeCurrentCall(){

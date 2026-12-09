@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const ID_STUBS='var personId=function(p){return p&&(p.pid||p.emp)||""};var memberKey=function(m){return m&&(m.pid||m.emp)||""};var myPid=function(){return typeof st!=="undefined"&&st&&st.user?personId(st.user):""};';
 const vm = require('node:vm');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
@@ -73,7 +74,7 @@ function app({cloud = false, row = reservation(), localRow = row, penalty = null
       },
     },
   };
-  vm.createContext(context);
+  vm.createContext(context);vm.runInContext(ID_STUBS,context);
   vm.runInContext(source, context);
   return {context, stats, data,
     get summary() {return data.get(summaryRef);},

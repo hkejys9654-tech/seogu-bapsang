@@ -1,6 +1,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
+const ID_STUBS='var personId=function(p){return p&&(p.pid||p.emp)||""};var memberKey=function(m){return m&&(m.pid||m.emp)||""};var myPid=function(){return typeof st!=="undefined"&&st&&st.user?personId(st.user):""};';
 const vm=require('node:vm');
 const html=fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
 const source=html.slice(html.indexOf('function notificationPermission()'),html.indexOf('function toast('));
@@ -17,7 +18,7 @@ function setup(options={}){
     localStorage:{removeItem:key=>stored.delete(key),getItem:key=>stored.has(key)?stored.get(key):null,setItem:(key,value)=>stored.set(key,String(value))},render(){},toast:message=>toasts.push(message),todayDate:()=> '2026-10-16',queueNumberFor:r=>r.queueNumber,
     fetch:async(url,request)=>{requests.push({url,request});if(options.fetchFail)throw Error('fetch failed');return{ok:options.httpOK!==false,json:async()=>{if(options.invalidJSON)throw Error('invalid json');return options.response||{ok:true}}}}
   };
-  vm.createContext(context);
+  vm.createContext(context);vm.runInContext(ID_STUBS,context);
   vm.runInContext('let messaging=null,callNotificationRegistration=null,callWorkerPending=null,pushSetupPending=null;let pushConnection={mode:"idle",emp:"",reason:""};'+source,context);
   return{context,notices,requests,toasts,stored,registration,run:code=>vm.runInContext(code,context)};
 }

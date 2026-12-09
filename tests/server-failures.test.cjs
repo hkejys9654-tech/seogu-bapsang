@@ -4,10 +4,12 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
+const ID_STUBS='var personId=function(p){return p&&(p.pid||p.emp)||""};var memberKey=function(m){return m&&(m.pid||m.emp)||""};var myPid=function(){return typeof st!=="undefined"&&st&&st.user?personId(st.user):""};';
 const vm=require('node:vm');
 const html=fs.readFileSync(process.env.BAPSANG_HTML||path.join(__dirname,'../index.html'),'utf8');
 const source=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]).join('\n');
-const day='2026-10-20',rid=`${day}_1234`,slot=`${day}_1200`;
+const PID=new Function(html.match(/function personId\(p\)\{.*\}/)[0]+';return personId')()({emp:'1234',name:'테스트',orgKey:'planning',dept:'기획실'});
+const day='2026-10-20',rid=`${day}_${PID}`,slot=`${day}_1200`;
 const clone=v=>v===undefined?undefined:structuredClone(v);
 function merge(a,b){const out={...a};for(const [k,v] of Object.entries(b)){if(v==='DELETE_FIELD')delete out[k];else if(v&&typeof v==='object'&&!Array.isArray(v))out[k]=merge(out[k]||{},v);else out[k]=v;}return out;}
 function error(code){return Object.assign(new Error(`Injected ${code}`),{code});}
@@ -35,11 +37,11 @@ function setup({faults=[],seed=false,group=3,confirmation='',onServerGet,fastTim
   return result;
  }};
  const c={Date,Intl,Promise,Map,Set,Uint8Array,TextEncoder,structuredClone,console:{error(){},warn(){}},setTimeout:(fn,ms)=>{stats.timeoutDelays.push(ms);return setTimeout(fn,fastTimeout?5:ms);},clearTimeout,document:{addEventListener(){},getElementById:()=>null},localStorage:{getItem:()=>null},navigator:{onLine:true},__db:db,__stats:stats,__group:group,firebase:{firestore:{FieldValue:{serverTimestamp:()=>123,delete:()=> 'DELETE_FIELD'}}}};
- vm.createContext(c);vm.runInContext(source,c);
+ vm.createContext(c);vm.runInContext(ID_STUBS,c);vm.runInContext(source,c);
  const run=s=>vm.runInContext(s,c);
  run(`firebaseOn=true;db=__db;st.date='${day}';st.slot='12:00';st.adminCallSlot='12:00';st.user={emp:'1234',name:'테스트',orgKey:'planning',dept:'기획실'};st.reservations=[];st.queueControls={};todayDate=()=> '${day}';reservationWindowOpen=()=>true;reservationTimePassed=()=>false;selectedPartySize=()=>__group;canBookTime=()=>true;render=()=>{};go=tab=>__stats.routes.push(tab);toast=message=>__stats.toasts.push(message);refreshOverview=async force=>{__stats.refreshes.push(force)};listenOwnQueue=r=>__stats.queues.push(r.id);saveLocal=()=>{};`);
  if(seed){
-  const row={id:rid,name:'테스트',emp:'1234',orgKey:'planning',dept:'기획실',date:day,time:'12:00',status:'reserved',partySize:group,queueNumber:1,qrEligible:true,callStatus:'waiting',code:`SGMEAL|${day}|12:00|1234`,requeueCount:0};
+  const row={id:rid,name:'테스트',emp:'1234',pid:PID,orgKey:'planning',dept:'기획실',date:day,time:'12:00',status:'reserved',partySize:group,queueNumber:1,qrEligible:true,callStatus:'waiting',code:`SGMEAL|${day}|12:00|${PID}`,requeueCount:0};
   docs.set(`reservations/${rid}`,row);docs.set(`slotCounts/${slot}`,{date:day,time:'12:00',cap:50,count:group,nextQueueNumber:1,queueLedgerVersion:1,queueEntries:{1:{size:group,waiting:true}}});
   run(`st.reservations=${JSON.stringify([row])};st.queueControls['${slot}']={date:'${day}',time:'12:00',closed:false,callRevision:0};`);
  }
