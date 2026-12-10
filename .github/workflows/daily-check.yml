@@ -1,0 +1,32 @@
+# 평일 13:30(한국시간) 서구밥상 점검. 결과는 Firestore dailyReports/check_* 문서에만 저장하고, 공개 로그에는 건수만 남깁니다.
+name: daily-check
+on:
+  schedule:
+    - cron: '30 4 * * 1-5'
+  push:
+    branches: [main]
+    paths: ['scripts/daily-check.cjs', '.github/workflows/daily-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --omit=dev --no-audit --no-fund
+        working-directory: functions
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/335336990084/locations/global/workloadIdentityPools/github/providers/github
+          service_account: github-deploy@seogu-bapsang.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: run check
+        run: |
+          K=$(gcloud secrets versions access latest --secret=REPORT_KEY --project seogu-bapsang)
+          echo "::add-mask::$K"
+          REPORT_KEY="$K" CHECK_ALL="${{ github.event_name == 'push' && '1' || '0' }}" node scripts/daily-check.cjs
