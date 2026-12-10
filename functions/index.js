@@ -1,3 +1,4 @@
+// 자동 배포: main에 올라오면 GitHub가 파이어베이스에 반영 (.github/workflows/deploy-server.yml)
 // 서구밥상 호출 알림 서버 (Blaze 요금제)
 // 비용 안전장치: 서버는 최대 2대·256MB만 쓰고, 호출 상태가 "called"로 바뀔 때 한 번만 알림을 보냅니다.
 const {setGlobalOptions}=require("firebase-functions/v2");
