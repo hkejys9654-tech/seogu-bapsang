@@ -51,7 +51,8 @@ const shortUA = ua => {
   section(A, "예약 시간(10:00~11:00) 밖에 들어온 예약", SC.filter(r => Number.isFinite(r.sec) && (r.sec < 0 || r.sec >= 3600)).map(r => `${tag(r)}${kst(r.ms)} ${who(r)}`));
   section(A, "앱이 아닌 경로로 들어온 예약(기기 정보 없음)", SC.filter(r => !r.client).map(r => `${tag(r)}${Number.isFinite(r.ms) ? kst(r.ms) : "시간없음"} ${who(r)}`));
   section(A, "자동화 프로그램 흔적(브라우저 정보)", SC.filter(r => r.client && (!r.client.ua || BOT_UA.test(r.client.ua))).map(r => `${tag(r)}${kst(r.ms)} ${who(r)} ${String(r.client.ua || "(빈 값)").slice(0, 60)}`));
-  section(A, "휴대폰 시계를 5초 이상 틀리게 맞춘 예약", SC.filter(r => r.client && Math.abs(Number(r.client.clockOffsetMs || 0)) >= 5000).map(r => `${tag(r)}${who(r)} ${(r.client.clockOffsetMs / 1000).toFixed(0)}초`));
+  section(A, "이름이 사람 이름이 아닌 예약(기호·한 글자 등)", SC.filter(r => !/^[가-힣]{2,5}$/.test(String(r.name || "").replace(/\s+/g, ""))).map(r => `${tag(r)}${kst(r.ms)} "${r.name}"(${r.dept || "-"}) ${r.time} ${party(r)}명 · 시계 ${r.client ? Math.round((r.client.clockOffsetMs || 0) / 1000) + "초" : "-"}`));
+  section(A, "휴대폰 시계를 1분 이상 틀리게 맞춘 예약", SC.filter(r => r.client && Math.abs(Number(r.client.clockOffsetMs || 0)) >= 60000).map(r => `${tag(r)}${who(r)} ${(r.client.clockOffsetMs / 1000).toFixed(0)}초`));
   section(A, "사람 손으로는 어려운 속도(0.3초 안)", SC.filter(r => r.sec >= 0 && r.sec < 0.3).map(r => `${tag(r)}${who(r)} ${r.sec.toFixed(3)}초`));
   const byPerson = new Map();
   for (const r of all) { const k = personId(r); if (!k) continue; if (!byPerson.has(k)) byPerson.set(k, []); byPerson.get(k).push(r); }
@@ -85,8 +86,10 @@ const shortUA = ua => {
   section(B, "예전 버전 앱으로 들어온 예약(새 버전으로 안 바뀐 폰)", today.filter(r => !r.pid).map(r => `${who(r)} ${r.time}`));
   const stuck = today.filter(r => r.status === "reserved" && r.callStatus === "called" && Number(r.calledAt) && Date.now() - Number(r.calledAt) > 30 * 60e3);
   section(B, "호출된 뒤 30분 넘게 입장·노쇼 처리 안 된 예약", stuck.map(r => `${who(r)} ${r.time}`));
-  const neverCalled = today.filter(r => r.status === "reserved" && r.callStatus !== "called" && kstNow().toISOString().slice(11, 16) >= "13:00");
-  section(B, "점심이 끝났는데 한 번도 호출되지 않은 예약", neverCalled.map(r => `${who(r)} ${r.time}`));
+  const afterLunch = D < kstNow().toISOString().slice(0, 10) || kstNow().toISOString().slice(11, 16) >= "13:00";
+  const neverCalled = today.filter(r => r.status === "reserved" && r.callStatus !== "called");
+  if (afterLunch && today.length && !today.some(r => r.callStatus === "called" || r.status === "checkedin")) B.push(`○ 오늘 호출·입장 처리가 한 번도 없었음 (대기 ${neverCalled.length}건이 그대로 남음 — 관리자 화면 사용 여부 확인 필요)`);
+  else if (afterLunch) section(B, "점심이 끝났는데 한 번도 호출되지 않은 예약", neverCalled.map(r => `${who(r)} ${r.time}`));
 
   const st = s => today.filter(r => r.status === s).length;
   const head = [
