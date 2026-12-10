@@ -1,0 +1,27 @@
+# 알림 서버(functions)·보안 규칙(firestore.rules)이 바뀌어 main에 올라오면 자동으로 파이어베이스에 반영합니다.
+# 열쇠 파일 없이, 구글이 "이 저장소의 main에서 온 요청"만 믿도록 연결돼 있습니다 (scripts/setup-github-deploy.sh).
+name: deploy-server
+on:
+  push:
+    branches: [main]
+    paths: ['functions/**', 'firestore.rules', 'firebase.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency: { group: deploy-server, cancel-in-progress: false }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --omit=dev --no-audit --no-fund
+        working-directory: functions
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/335336990084/locations/global/workloadIdentityPools/github/providers/github
+          service_account: github-deploy@seogu-bapsang.iam.gserviceaccount.com
+      - run: npx -y firebase-tools@14 deploy --only functions,firestore:rules --project seogu-bapsang --non-interactive
