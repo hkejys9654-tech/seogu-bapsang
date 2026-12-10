@@ -2,7 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const ID_STUBS='var personId=function(p){return p&&(p.pid||p.emp)||""};var memberKey=function(m){return m&&(m.pid||m.emp)||""};var myPid=function(){return typeof st!=="undefined"&&st&&st.user?personId(st.user):""};';
+const ID_STUBS='var cleanName=function(v){return String(v||"").normalize("NFC").replace(/\\s+/g,"")};var nameError=function(n){return /^[가-힣]{2,5}$/.test(cleanName(n))?"":"이름"};var personId=function(p){return p&&(p.pid||p.emp)||""};var memberKey=function(m){return m&&(m.pid||m.emp)||""};var myPid=function(){return typeof st!=="undefined"&&st&&st.user?personId(st.user):""};';
 const vm=require('node:vm');
 const html=fs.readFileSync(process.env.BAPSANG_HTML||path.join(__dirname,'../index.html'),'utf8');
 function functionSource(name){const re=/^(?:async )?function [A-Za-z_$][\w$]*\(/gm;const starts=[...html.matchAll(re)];const i=starts.findIndex(m=>m[0].includes(`function ${name}(`));assert.ok(i>=0,`${name} exists`);return html.slice(starts[i].index,starts[i+1]?.index||html.length);}

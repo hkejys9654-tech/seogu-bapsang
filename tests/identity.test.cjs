@@ -22,3 +22,9 @@ test('저장된 pid가 있으면 그대로 쓰고, 번호가 없으면 빈 값',
   assert.equal(appId({pid:'1234-0000abcd',emp:'9999'}),'1234-0000abcd');
   assert.equal(appId({name:'x'}),'');
 });
+test('이름은 본인 실명(한글 2~5자)만 받는다',()=>{
+  const nameError=new Function(html.match(/function cleanName\(v\)\{.*\}/)[0]+';'+html.match(/function nameError\(name\)\{.*\}/)[0]+';return nameError')();
+  for(const ok of ['이정민','남궁민수',' 이 정민 '])assert.equal(nameError(ok),'',ok);
+  for(const bad of ['.',',','ㅡ','ㅇㅇ','김**','모두이 주무관','김','abc'])assert.notEqual(nameError(bad),'',bad);
+  assert.match(fs.readFileSync(path.join(__dirname,'../firestore.rules'),'utf8'),/name\.matches\('\^\[가-힣\]\{2,5\}\$'\)/);
+});

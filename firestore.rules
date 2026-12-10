@@ -24,6 +24,8 @@ service cloud.firestore {
         && request.resource.data.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
         && request.resource.data.status in ['reserved', 'late']
         && request.resource.data.callStatus == 'waiting'
+        && request.resource.data.name is string
+        && request.resource.data.name.matches('^[가-힣]{2,5}$')
         && inBookingWindow();
     }
     function staffCancel() {
