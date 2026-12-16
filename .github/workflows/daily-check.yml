@@ -1,12 +1,10 @@
-# 평일 13:30(한국시간) 서구밥상 점검. 결과는 Firestore dailyReports/check_* 문서에만 저장하고, 공개 로그에는 건수만 남깁니다.
+# 점검을 지금 바로 한 번 돌릴 때만 씁니다(평소 매일 점검은 파이어베이스가 평일 13:30에 실행).
+# scripts/daily-check.cjs 나 functions/health-check.js 가 바뀌어 main에 올라오면 그날 점검을 돌려 dailyReports/health_<날짜> 에 저장합니다.
 name: daily-check
 on:
-  schedule:
-    - cron: '30 4 * * 1-5'
   push:
     branches: [main]
-    paths: ['scripts/daily-check.cjs', '.github/workflows/daily-check.yml']
-  workflow_dispatch:
+    paths: ['scripts/daily-check.cjs', 'functions/health-check.js', '.github/workflows/daily-check.yml']
 permissions:
   contents: read
   id-token: write
@@ -24,9 +22,4 @@ jobs:
         with:
           workload_identity_provider: projects/335336990084/locations/global/workloadIdentityPools/github/providers/github
           service_account: github-deploy@seogu-bapsang.iam.gserviceaccount.com
-      - uses: google-github-actions/setup-gcloud@v2
-      - name: run check
-        run: |
-          K=$(gcloud secrets versions access latest --secret=REPORT_KEY --project seogu-bapsang)
-          echo "::add-mask::$K"
-          REPORT_KEY="$K" CHECK_ALL="${{ github.event_name == 'push' && '1' || '0' }}" node scripts/daily-check.cjs
+      - run: node scripts/daily-check.cjs

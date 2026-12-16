@@ -139,10 +139,9 @@ exports.autoCallSlots=onSchedule({schedule:"* 11-12 * * 1-5",timeZone:"Asia/Seou
   }
 });
 
-// 매일 예약 속도 순위 + 서버 읽기 횟수 보고서 (평일 10:10).
-// 결과는 dailyReports/{날짜}_{열쇠} 문서 하나에만 저장합니다. 열쇠(REPORT_KEY로 만든 긴 번호)를 아는 사람만 열 수 있고,
-// 목록 보기·쓰기는 규칙에서 막혀 있습니다. 하루 1번 실행·예약 130여 건 읽기라 무료 한도 안입니다.
-const REPORT_KEY=defineSecret("REPORT_KEY");
+// 매일 점검 보고서 (평일 13:30, 점심 운영이 끝난 뒤).
+// 예전 "순위 보고서" 함수 자리를 그대로 씁니다(이름을 바꾸면 예약 작업이 하나 더 생겨서 이름은 유지).
+// 결과는 이름을 "이*민"처럼 가려 dailyReports/health_{날짜} 에 저장 → 열쇠 없이 열람 가능. 읽기 2천 번 안팎이라 무료 한도 안입니다.
 const READ_PRICE_KRW_PER_1000=0.248; // 2026년 11월 실제 청구서 기준(170만 건에 422원)
 async function readOpsSince(startMs,endMs){
   const tokenRes=await fetch("http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",{headers:{"Metadata-Flavor":"Google"}});
@@ -173,19 +172,17 @@ function quotaDayStart(nowMs){
   return nowMs-sinceMidnight-(nowMs%1000);
 }
 function costOf(reads){const over=Math.max(0,reads-50000);return {over,krw:Math.round(over/1000*READ_PRICE_KRW_PER_1000*10)/10};}
-exports.dailyRankReport=onSchedule({schedule:"10 10 * * 1-5",timeZone:"Asia/Seoul",retryCount:1,maxInstances:1,secrets:[REPORT_KEY]},async()=>{
+const {runCheck}=require("./health-check.js");
+exports.dailyRankReport=onSchedule({schedule:"30 13 * * 1-5",timeZone:"Asia/Seoul",retryCount:1,maxInstances:1},async()=>{
   const db=getFirestore(),now=Date.now();
-  const date=new Date(now+9*3600e3).toISOString().slice(0,10),open=Date.parse(`${date}T10:00:00+09:00`);
-  const snap=await db.collection("reservations").where("date","==",date).get();
-  const rows=snap.docs.map(d=>d.data()).filter(r=>r.createdAt&&r.createdAt.toMillis)
-    .map(r=>({sec:(r.createdAt.toMillis()-open)/1000,name:String(r.name||""),org:String(r.orgName||"기타"),dept:String(r.dept||""),party:Number(r.partySize)||1}))
-    .filter(r=>r.sec>=0).sort((a,b)=>a.sec-b.sec);
-  const report={date,createdAt:new Date(),total:rows.length,top:rows.slice(0,100).map((r,i)=>({rank:i+1,sec:Math.round(r.sec*1000)/1000,name:r.name,org:r.org,dept:r.dept,party:r.party}))};
+  const date=new Date(now+9*3600e3).toISOString().slice(0,10);
+  const report={date,createdAt:new Date(),by:"firebase"};
+  try{Object.assign(report,await runCheck(db,{date,mask:true,nowMs:now}));}
+  catch(e){report.text=`🩺 서구밥상 ${date} 점검 실패: ${String(e&&e.message||e).slice(0,200)}`;report.issues=-1;}
   try{
     const today0=quotaDayStart(now),prev0=quotaDayStart(today0-3600e3);
     const cur=await readOpsSince(today0,now),prev=await readOpsSince(prev0,today0);
     report.reads={current:{from:new Date(today0),to:new Date(now),...cur,...costOf(cur.total)},previous:{from:new Date(prev0),to:new Date(today0),...prev,...costOf(prev.total)}};
   }catch(e){report.readsError=String(e&&e.message||e).slice(0,200);}
-  const id=date+"_"+crypto.createHmac("sha256",REPORT_KEY.value()).update(date).digest("hex").slice(0,32);
-  await db.collection("dailyReports").doc(id).set(report);
+  await db.collection("dailyReports").doc("health_"+date).set(report);
 });
