@@ -78,7 +78,9 @@ async function runCheck(db, { date: D, wide = false, mask = true, nowMs = Date.n
   section(B, "본인 예약과 다른 사람 일행에 동시에 들어감", asMember);
   section(B, "예전 버전 앱으로 들어온 예약(새 버전으로 안 바뀐 폰)", today.filter(r => !r.pid).map(r => `${who(r)} ${r.time}`));
   const stuck = today.filter(r => r.status === "reserved" && r.callStatus === "called" && Number(r.calledAt) && nowMs - Number(r.calledAt) > 30 * 60e3);
-  section(B, "호출된 뒤 30분 넘게 입장·노쇼 처리 안 된 예약", stuck.map(r => `${who(r)} ${r.time}`));
+  // 입장 처리를 하루 종일 한 건도 안 했다면 식당에서 QR 입장 확인을 안 쓴 날이라, 사람별 목록 대신 한 줄로 요약
+  if (stuck.length && !today.some(r => r.status === "checkedin")) B.push(`○ 호출은 했지만 입장 처리는 0건 (호출된 ${stuck.length}건이 입장·노쇼 미처리) — 식당에서 QR 입장 확인을 안 쓴 것으로 보임`);
+  else section(B, "호출된 뒤 30분 넘게 입장·노쇼 처리 안 된 예약", stuck.map(r => `${who(r)} ${r.time}`));
   const afterLunch = D < kstAt(nowMs).toISOString().slice(0, 10) || kstAt(nowMs).toISOString().slice(11, 16) >= "13:00";
   const neverCalled = today.filter(r => r.status === "reserved" && r.callStatus !== "called");
   if (afterLunch && today.length && !today.some(r => r.callStatus === "called" || r.status === "checkedin")) B.push(`○ 오늘 호출·입장 처리가 한 번도 없었음 (대기 ${neverCalled.length}건이 그대로 남음 — 관리자 화면 사용 여부 확인 필요)`);
