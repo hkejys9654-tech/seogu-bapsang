@@ -377,7 +377,8 @@ button.set-row{cursor:pointer}button.set-row:disabled{opacity:.55;cursor:default
   <div class="top">
     <div class="row">
       <div class="brand">
-        <button class="logo" onclick="go('home')">🍚</button>
+        <!-- 로고: 수저로 쓴 「서」가 밥그릇에 담긴 모양 (12/18) -->
+        <button class="logo" onclick="go('home')" aria-label="서구밥상 처음 화면"><svg viewBox="0 0 24 24" width="29" height="29" fill="none" stroke="#fff" stroke-linecap="round" aria-hidden="true"><path d="M9.4 2.4L5.6 13" stroke-width="1.8"/><path d="M8.1 6.8l2.6 6.2" stroke-width="1.8"/><ellipse cx="16.8" cy="4.4" rx="1.9" ry="2.5" fill="#fff" stroke="none"/><path d="M16.8 6.6v6.4M13.6 9.6h3.2" stroke-width="1.8"/><path d="M3 13.4h18c0 4.3-4 7.5-9 7.5s-9-3.2-9-7.5z" fill="#fff" stroke="none"/></svg></button>
         <div><h1>서구<span>밥상</span></h1><div class="sub">구청 구내식당 입장 예약</div></div>
       </div>
       <span id="modeBadge" class="badge demo">연결중</span>
@@ -1056,7 +1057,7 @@ function slotId(date,time){return date+"_"+time.replace(":","")}
 var clockOffsetMs=0;
 function serverNow(){return new Date(Date.now()+(typeof clockOffsetMs==="number"?clockOffsetMs:0))}
 // 새 버전이 올라가면 열려 있던 앱도 알아서 한 번 새로고침합니다. 배포할 때 APP_BUILD를 바꿉니다.
-const APP_BUILD="2026-12-18.1";
+const APP_BUILD="2026-12-18.2";
 let appReloadPending=false;
 function appUpdateBusy(){
   if((typeof reserve!=="undefined"&&reserve.pending)||(typeof reserveFirebase!=="undefined"&&reserveFirebase.pending)||(typeof callNext!=="undefined"&&callNext.pending))return true;
