@@ -159,7 +159,9 @@ async function readOpsSince(startMs,endMs){
   const body=await res.json(),out={total:0};
   for(const ts of body.timeSeries||[]){
     const type=(ts.metric&&ts.metric.labels&&ts.metric.labels.type)||"OTHER";
-    const n=(ts.points||[]).reduce((a,p)=>a+Number(p.value.int64Value||p.value.doubleValue||0),0);
+    // 조회 구간 길이만큼씩 묶어 달라고 하면 바로 전 구간(전날치)이 한 점 더 딸려올 때가 있어, 끝 시각이 가장 늦은 점 하나만 씁니다.
+    const last=(ts.points||[]).reduce((a,p)=>!a||Date.parse(p.interval.endTime)>Date.parse(a.interval.endTime)?p:a,null);
+    const n=last?Number(last.value.int64Value||last.value.doubleValue||0):0;
     out[type]=(out[type]||0)+n;out.total+=n;
   }
   return out;

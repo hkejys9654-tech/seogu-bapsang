@@ -24,3 +24,12 @@ test('입장 처리가 하루 0건이면 호출 미처리 목록 대신 한 줄 
   const {text}=await runCheck(fakeDb(rows,{[`${D}_1140`]:1}),{date:D,nowMs:open+3600e3*3.5});
   assert.match(text,/입장 처리는 0건/);assert.doesNotMatch(text,/이\*민/);
 });
+test('읽기 횟수: 전날치가 한 점 더 딸려와도 겹쳐 더하지 않는다',async()=>{
+  const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../functions/index.js'),'utf8');
+  const fn=src.slice(src.indexOf('async function readOpsSince('),src.indexOf('// 무료 한도(하루 5만 번)는'));
+  const pt=(end,n)=>({interval:{endTime:end},value:{int64Value:String(n)}});
+  const body={timeSeries:[{metric:{labels:{type:'QUERY'}},points:[pt('2026-12-23T04:30:00Z',22459),pt('2026-12-22T08:00:00Z',37283)]},{metric:{labels:{type:'LOOKUP'}},points:[pt('2026-12-22T08:00:00Z',1875),pt('2026-12-23T04:30:00Z',1467)]}]};
+  const fetch=async u=>({ok:true,json:async()=>String(u).includes('token')?{access_token:'t'}:body});
+  const readOps=new Function('fetch',fn+';return readOpsSince')(fetch);
+  assert.deepEqual(await readOps(0,1000),{total:23926,QUERY:22459,LOOKUP:1467});
+});
