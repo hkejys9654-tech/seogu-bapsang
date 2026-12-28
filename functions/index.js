@@ -29,6 +29,38 @@ exports.registerPushToken=onRequest({cors:["https://hkejys9654-tech.github.io"]}
   return response.json({ok:true});
 });
 
+// 직원 명단: 앱이 명단을 직접 읽거나 고치지 못하게 막고, 이 창구로만 등록·검색합니다.
+// 검색은 이름 두 글자 이상, 한 번에 8명까지. 청사 와이파이는 모두 같은 주소로 보이므로 주소당 분당 300회로 넉넉히 둡니다.
+const STAFF_PER_MIN=300,staffHits=new Map();
+function staffBusy(ip,now){
+  if(staffHits.size>500)staffHits.clear();
+  const h=staffHits.get(ip);
+  if(!h||now-h.at>=60000){staffHits.set(ip,{at:now,n:1});return false}
+  return ++h.n>STAFF_PER_MIN;
+}
+exports.staffDirectory=onRequest({cors:["https://hkejys9654-tech.github.io"]},async (request,response)=>{
+  if(request.method!=="POST")return response.status(405).json({error:"method_not_allowed"});
+  const b=request.body||{},flat=v=>String(v||"").normalize("NFC").replace(/\s+/g,"");
+  if(b.action==="ready")return response.json({ok:true}); // 검색창을 열 때 서버를 미리 깨움(명단은 읽지 않음)
+  const ip=String((request.headers||{})["x-forwarded-for"]||request.ip||"unknown").split(",")[0].trim();
+  if(staffBusy(ip,Date.now()))return response.status(429).json({error:"too_many"});
+  const staff=getFirestore().collection("staff");
+  if(b.action==="search"){
+    const q=flat(b.q);
+    if(!/^[가-힣]{2,5}$/.test(q))return response.status(400).json({error:"invalid_name"});
+    const snap=await staff.where("nameKey",">=",q).where("nameKey","<=",q+"\uf8ff").limit(8).get();
+    return response.json({rows:snap.docs.map(d=>{const v=d.data();return {pid:v.pid||"",emp:v.emp||d.id.slice(0,4),name:v.name||"",orgKey:v.orgKey||"",dept:v.dept||""}})});
+  }
+  if(b.action==="save"){
+    const clip=v=>String(v||"").slice(0,40),name=flat(b.name),emp=String(b.emp||""),orgKey=clip(b.orgKey),dept=clip(b.dept);
+    if(!/^[가-힣]{2,5}$/.test(name)||!/^[0-9]{4}$/.test(emp)||!dept)return response.status(400).json({error:"invalid_request"});
+    const pid=personId({emp,orgKey,dept,name});
+    await staff.doc(pid).set({pid,emp,name,nameKey:name,orgKey,orgName:clip(b.orgName),dept,updatedAt:new Date()},{merge:true});
+    return response.json({ok:true});
+  }
+  return response.status(400).json({error:"invalid_request"});
+});
+
 // 대표자와 함께 가는 직원(동행)에게 모두 알림을 보냅니다.
 exports.notifyEntryCall=onDocumentUpdated("reservations/{reservationId}",async event=>{
   if(!event.data)return;

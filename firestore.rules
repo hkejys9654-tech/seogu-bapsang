@@ -73,11 +73,12 @@ service cloud.firestore {
 
     // 예약할 때 직원 앱이 함께 쓰는 것
     match /slotCounts/{id}    { allow read, write: if true; }
-    match /companions/{id}    { allow read, write: if true; }
-    match /shares/{id}        { allow read, write: if true; }
-    match /staff/{id}         { allow read, write: if true; }
+    // 주소를 아는 한 건만 열람. 목록으로 훑어 이름을 모으는 것은 막음
+    match /companions/{id}    { allow get, write: if true; }
+    match /shares/{id}        { allow get, write: if true; }
 
-    // 서버만 쓰는 것
+    // 서버만 쓰는 것 (직원 명단 등록·검색은 functions 의 staffDirectory 로만)
+    match /staff/{id}         { allow read, write: if false; }
     match /pushTokens/{id}    { allow read, write: if false; }
     match /adminAttempts/{id} { allow read, write: if false; }
     // 매일 순위 보고서: 긴 열쇠가 붙은 문서 주소를 아는 경우에만 열람, 목록·쓰기 불가(서버만 씀)

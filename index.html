@@ -545,6 +545,7 @@ const ORG_GROUPS=[
 // 프로젝트의 공개 VAPID 키와 서버 등록이 완료되어야 앱을 닫은 뒤에도 알림을 받을 수 있습니다.
 const PUSH_VAPID_KEY = "BCmBeASgj7a1Rq9sRRt4GV3LyMi_vOOdhc8VwUzM1M_wcvXTEFiPu31EdoBuobud7U_Yo-Km5hCA-hYTiOiyML0";
 const PUSH_REGISTER_ENDPOINT = "https://asia-northeast3-seogu-bapsang.cloudfunctions.net/registerPushToken";
+const STAFF_ENDPOINT="https://asia-northeast3-seogu-bapsang.cloudfunctions.net/staffDirectory";
 let db=null;
 let firebaseOn=false;
 let unsubReservations=null;
@@ -677,19 +678,26 @@ const DEMO_STAFF=[{emp:"9001",name:"김팀장",dept:"기획실"},{emp:"9002",nam
 let unsubCompanion=null,unsubCompanionRes=null,companionResId="",shareMode=null;
 function staffKey(name){return String(name||"").replace(/\s+/g,"")}
 function newShareKey(){const a=new Uint8Array(9);if(globalThis.crypto&&crypto.getRandomValues)crypto.getRandomValues(a);else for(let i=0;i<a.length;i++)a[i]=Math.floor(Math.random()*256);return Array.from(a,b=>(b%36).toString(36)).join("")+Date.now().toString(36).slice(-3)}
+// 직원 명단은 서버 창구로만 등록·검색합니다(명단을 통째로 가져갈 수 없게).
+async function staffApi(body){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),8000);
+  try{const r=await fetch(STAFF_ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:c.signal});if(!r.ok)throw new Error("STAFF_"+r.status);return await r.json()}
+  finally{clearTimeout(t)}
+}
 async function syncStaffProfile(){
   if(!firebaseOn||!db||!st.user)return;
   const u=st.user,org=organizationByKey(u.orgKey)||{},sig=["v2",u.emp,u.name,u.dept,u.orgKey].join("|"),pid=personId(u);
   try{if(localStorage.getItem("sg_staff_synced")===sig)return}catch(e){}
-  try{await db.collection("staff").doc(pid).set({pid,emp:u.emp,name:u.name,nameKey:staffKey(u.name),orgKey:u.orgKey||"",orgName:org.name||"",dept:u.dept,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});try{localStorage.setItem("sg_staff_synced",sig)}catch(e){}}catch(e){console.error(e)}
+  try{await staffApi({action:"save",emp:u.emp,name:u.name,orgKey:u.orgKey||"",orgName:org.name||"",dept:u.dept});try{localStorage.setItem("sg_staff_synced",sig)}catch(e){}}catch(e){console.error(e)}
 }
 async function searchMembers(){
   const input=document.getElementById("memberQuery"),raw=input?input.value:st.memberQuery,q=staffKey(raw);st.memberQuery=raw;
   if(!q)return toast("함께 갈 직원 이름을 입력해주세요.");
+  if(!/^[가-힣]{2,5}$/.test(q))return toast("이름을 두 글자 이상 입력해주세요.");
   st.memberSearching=true;render();
   try{
     let rows=[];
-    if(firebaseOn&&db){const snap=await db.collection("staff").where("nameKey",">=",q).where("nameKey","<=",q+"").limit(8).get();rows=snap.docs.map(d=>{const v=d.data();return {...v,emp:v.emp||d.id.slice(0,4)}});}
+    if(firebaseOn&&db)rows=(await staffApi({action:"search",q})).rows||[];
     else rows=DEMO_STAFF.filter(s=>staffKey(s.name).startsWith(q));
     const seen=new Set();rows=rows.map(s=>({...s,pid:personId(s)})).filter(s=>s.pid&&!seen.has(s.pid)&&seen.add(s.pid));
     st.memberResults=rows.filter(s=>(!st.user||s.pid!==myPid())&&!st.members.some(m=>m.pid===s.pid));
@@ -706,7 +714,7 @@ function addMember(pid){
   st.memberResults=[];st.memberQuery="";render();
 }
 function removeMember(pid){if(reserve.pending||reserveFirebase.pending)return;st.members=st.members.filter(m=>m.pid!==pid);render();}
-function setMemberMode(mode){if(reserve.pending||reserveFirebase.pending)return;st.memberMode=mode==="search"?"search":"link";st.memberResults=[];render();if(st.memberMode==="search")setTimeout(()=>{const el=document.getElementById("memberQuery");if(el)el.focus()},0);}
+function setMemberMode(mode){if(reserve.pending||reserveFirebase.pending)return;st.memberMode=mode==="search"?"search":"link";st.memberResults=[];render();if(st.memberMode==="search"&&firebaseOn)staffApi({action:"ready"}).catch(()=>{});if(st.memberMode==="search")setTimeout(()=>{const el=document.getElementById("memberQuery");if(el)el.focus()},0);}
 function memberPicker(partySize){
   const search=st.memberMode==="search";
   return `<div class="member-box">
@@ -1141,7 +1149,7 @@ function slotId(date,time){return date+"_"+time.replace(":","")}
 var clockOffsetMs=0;
 function serverNow(){return new Date(Date.now()+(typeof clockOffsetMs==="number"?clockOffsetMs:0))}
 // 새 버전이 올라가면 열려 있던 앱도 알아서 한 번 새로고침합니다. 배포할 때 APP_BUILD를 바꿉니다.
-const APP_BUILD="2026-12-25.1";
+const APP_BUILD="2026-12-28.1";
 let appReloadPending=false;
 function appUpdateBusy(){
   if((typeof reserve!=="undefined"&&reserve.pending)||(typeof reserveFirebase!=="undefined"&&reserveFirebase.pending)||(typeof callNext!=="undefined"&&callNext.pending))return true;

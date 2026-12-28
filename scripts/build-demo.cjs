@@ -69,6 +69,8 @@ function stopScanner(){}`);
 region('async function unlockAdmin(){', '// Remember only this browser', 'async function unlockAdmin(){demoRole("admin");}');
 region('async function verifyAdminCode(', 'async function unlockAdmin(){', 'async function verifyAdminCode(){return true;}');
 region('// 새 버전이 올라가면', '// 예약 점검용', 'async function syncServerClock(){}\nasync function checkAppUpdate(){}\n');
+once('const STAFF_ENDPOINT="https://asia-northeast3-seogu-bapsang.cloudfunctions.net/staffDirectory";\n', '');
+region('async function staffApi(body){', 'async function syncStaffProfile(){', 'async function staffApi(){return {rows:[]};}\n');
 lineFunction('updateLoginState', 'function updateLoginState(){}');
 lineFunction('saveLogin', 'function saveLogin(){demoRole("staff");}');
 lineFunction('editUser', 'function editUser(){toast("체험직원으로 이용합니다.");}');
