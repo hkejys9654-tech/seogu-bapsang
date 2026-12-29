@@ -23,3 +23,4 @@ jobs:
           workload_identity_provider: projects/335336990084/locations/global/workloadIdentityPools/github/providers/github
           service_account: github-deploy@seogu-bapsang.iam.gserviceaccount.com
       - run: node scripts/daily-check.cjs
+      - run: node scripts/daily-check.cjs --all

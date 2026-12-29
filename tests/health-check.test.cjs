@@ -33,3 +33,14 @@ test('읽기 횟수: 전날치가 한 점 더 딸려와도 겹쳐 더하지 않�
   const readOps=new Function('fetch',fn+';return readOpsSince')(fetch);
   assert.deepEqual(await readOps(0,1000),{total:23926,QUERY:22459,LOOKUP:1467});
 });
+
+test('저장되는 글에는 가린 이름만 있고, 실명은 여는 열쇠가 있어야만 나온다',async()=>{
+  const crypto=require('node:crypto'),{seal,unseal}=require('../functions/seal.js');
+  const D='2026-12-29',open=Date.parse(D+'T10:00:00+09:00');
+  const rows=[{id:'a',pid:'1234-0000000a',emp:'1234',name:'홍길동',orgKey:'x',dept:'주택과',date:D,time:'11:40',partySize:1,status:'reserved',callStatus:'called',client:{ua:'iPhone Safari',clockOffsetMs:0},createdAt:{toMillis:()=>open+86}}];
+  const out=await runCheck(fakeDb(rows,{[`${D}_1140`]:1}),{date:D,nowMs:open+3600e3*3.5});
+  assert.match(out.text,/홍\*동\(주택과\) 0\.086초/);assert.doesNotMatch(JSON.stringify(out),/홍길동|\\u000[12]/);assert.ok(out.sealed.length>300);
+  const k=crypto.generateKeyPairSync('rsa',{modulusLength:2048,publicKeyEncoding:{type:'spki',format:'pem'},privateKeyEncoding:{type:'pkcs8',format:'pem'}});
+  const s=seal('홍길동 0.086초',k.publicKey);assert.equal(unseal(s,k.privateKey),'홍길동 0.086초');assert.throws(()=>unseal(out.sealed,k.privateKey));
+  assert.doesNotMatch(require('node:fs').readFileSync(require('node:path').join(__dirname,'../functions/seal.js'),'utf8'),/PRIVATE KEY/);
+});

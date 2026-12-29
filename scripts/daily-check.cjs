@@ -5,11 +5,13 @@ const admin = require(path.join(__dirname, "../functions/node_modules/firebase-a
 const { runCheck } = require("../functions/health-check.js");
 admin.initializeApp({ projectId: "seogu-bapsang" });
 const db = admin.firestore();
-const D = (process.argv[2] && /^\d{4}-\d{2}-\d{2}$/.test(process.argv[2])) ? process.argv[2] : new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+// 아침 10시 전이면 직전 평일을 점검
+function lastBookingDay() { const t = new Date(Date.now() + 9 * 3600e3); if (t.getUTCHours() < 10) t.setUTCDate(t.getUTCDate() - 1); while ([0, 6].includes(t.getUTCDay())) t.setUTCDate(t.getUTCDate() - 1); return t.toISOString().slice(0, 10); }
+const D = (process.argv[2] && /^\d{4}-\d{2}-\d{2}$/.test(process.argv[2])) ? process.argv[2] : lastBookingDay();
 const wide = process.argv.includes("--all") || process.env.CHECK_ALL === "1";
 (async () => {
-  const { text, issues } = await runCheck(db, { date: D, wide, mask: true });
-  await db.collection("dailyReports").doc(`health_${D}${wide ? "_all" : ""}`).set({ date: D, text, issues, by: "github", createdAt: admin.firestore.FieldValue.serverTimestamp() });
+  const { text, sealed, issues } = await runCheck(db, { date: D, wide, mask: true });
+  await db.collection("dailyReports").doc(`health_${D}${wide ? "_all" : ""}`).set({ date: D, text, sealed, issues, by: "github", createdAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
   console.log(`점검 ${D}: 확인할 항목 ${issues}개 (저장함)`);
   process.exit(0);
 })().catch(e => { console.error("점검 실패:", e.code || "", String(e.message || e).slice(0, 200)); process.exit(1); });

@@ -1,6 +1,7 @@
 // 서구밥상 매일 점검 (읽기 전용 — 예약 데이터는 바꾸지 않음)
 // 파이어베이스 예약 함수(평일 13:30)와 scripts/daily-check.cjs 가 같이 씁니다.
-// mask=true 이면 이름을 "이*민"처럼 가려서, 열쇠 없이 열 수 있는 보고서(dailyReports/health_날짜)에 넣어도 되게 합니다.
+// text 는 이름을 "이*민"처럼 가린 것(누구나 열 수 있는 dailyReports/health_날짜 에 저장), sealed 는 같은 내용의 실명판을 잠근 것(운영자만 엶).
+const { seal } = require("./seal.js");
 const DAYS_BACK = 14;
 const BOT_UA = /headless|python|curl|wget|node|axios|okhttp|selenium|puppeteer|playwright|phantom|bot|spider|postman|insomnia|java\/|macro|autohotkey/i;
 const openMs = date => Date.parse(`${date}T10:00:00+09:00`);
@@ -20,7 +21,9 @@ const kstAt = ms => new Date(ms + 9 * 3600e3);
 const maskName = n => { const s = String(n || "").replace(/\s+/g, ""); if (!/^[가-힣]{2,5}$/.test(s)) return `"${s.slice(0, 6)}"`; return s.length === 2 ? s[0] + "*" : s[0] + "*".repeat(s.length - 2) + s.at(-1); };
 
 async function runCheck(db, { date: D, wide = false, mask = true, nowMs = Date.now() } = {}) {
-  const who = r => `${mask ? maskName(r.name) : r.name}(${r.dept || "-"})`;
+  // 이름 자리에 표시만 해 두고, 마지막에 가림판·실명판을 한 번에 만듦(데이터를 두 번 읽지 않음)
+  const who = r => `\u0001${String(r.name || "").replace(/[\u0001\u0002]/g, "")}\u0002(${r.dept || "-"})`;
+  const names = (t, hide) => t.replace(/\u0001([^\u0002]*)\u0002/g, (_, n) => hide ? maskName(n) : n);
   const [todaySnap, recentSnap, cfgSnap, attemptsSnap] = await Promise.all([
     db.collection("reservations").where("date", "==", D).get(),
     db.collection("reservations").where("date", ">=", addDays(D, -DAYS_BACK)).where("date", "<", D).get(),
@@ -95,8 +98,8 @@ async function runCheck(db, { date: D, wide = false, mask = true, nowMs = Date.n
     "【부정 예약 의심】", ...(A.length ? A : ["  없음"]),
     "【앱 오류】", ...(B.length ? B : ["  없음"]),
   ];
-  const text = [...head, "", ...body].join("\n");
+  const raw = [...head, "", ...body].join("\n");
   const issues = A.filter(l => l.startsWith("○")).length + B.filter(l => l.startsWith("○")).length;
-  return { text, issues };
+  return { text: names(raw, mask), sealed: seal(names(raw, false)), issues };
 }
 module.exports = { runCheck, maskName };
