@@ -24,3 +24,4 @@ jobs:
           service_account: github-deploy@seogu-bapsang.iam.gserviceaccount.com
       - run: node scripts/daily-check.cjs
       - run: node scripts/daily-check.cjs --all
+      - run: node scripts/cancel-stats.cjs
